@@ -1,384 +1,322 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Parrot Cart
 //
-// Odyssey 2: Plays Magnavox Odyssey 2 and Philips Videopac games on the
-// ColecoVision.
+// Odyssey 2: Magnavox Odyssey 2 and Philips Videopac games on the
+// ColecoVision. The machine is O2EM's core (vendor/o2em, pico-pacPlus's
+// port of O2EM 2), run on core 0 a list's time at a time; its picture
+// goes to the console as a bitmap (o2pic.c, lib/arcade's screen) and its
+// sound as samples through the sound chip (o2snd.c, lib/arcade's DAC), in
+// lists that run back to back.
 //
-// Made by tools/new-plugin.py, with USB game pads, a USB keyboard and the file
-// the menu opens it with (.bin). It builds and runs as it is, with each
-// feature on the TV, working. YOUR CODE marks where yours goes; take out what
-// you don't want to show. docs/features.md has the features,
-// sdk/firmware/revc/sdk/README.md the SDK.
+// The game is the file the menu opened it with (a .bin). The BIOS,
+// o2rom.bin (1K, CRC 8016A315, or the C52's), is found in /ODYSSEY2 by its
+// size and CRC, whatever its name, or in /ODYSSEY2.ZIP (MAME's
+// odyssey2.zip).
 //
-// How a plugin runs. The cart has two cores:
-//
-//   core 1  is the cartridge: it answers every read the console makes,
-//           from a small Z80 program (the SDK's frame kernel) that runs one
-//           list of video and sound writes every TV frame and reports the
-//           controller. cvf_start() starts it; you never touch it again.
-//   core 0  is this file: one loop that never waits for long.
-#include <stdarg.h>
+//   note "O2 7108E058 60/s 0 late"   the game's CRC, pictures a second,
+//                                    lists the console ran again
 #include <stdio.h>
 #include <string.h>
 
 #include "pico/stdlib.h"
 
-#include "cvdiag.h"             // a crash becomes a note on the menu's bottom line
-#include "cvframes.h"           // the console: cvf_*
-#include "font8.h"              // the menu's 8x8 font, ASCII 32-95
-#include "gbkernel.h"           // made by the build: the frame kernel
-#include "handoff.h"            // made by the build: the ROM that parks the console between firmwares
-#include "cvinput.h"            // player 1: the console's controller and USB pad 1
-#include "cvusb.h"              // the USB port: pads and keyboard
-#include "cvsd.h"               // the card: cvsd_*, and fsro.h's files and folders
+#include "arcade/arcdac.h"
+#include "arcade/arclist.h"
+#include "arcade/arcroms.h"
+#include "arcade/arcrun.h"
+#include "arcade/arcscreen.h"
+#include "cvframes.h"
+#include "cvinput.h"
+#include "cvsd.h"
+#include "cvusb.h"
+#include "font8.h"                      // the menu's 8x8 font, ASCII 32-95
+#include "gbkernel.h"
+#include "handoff.h"
 
-#define NAME "Odyssey 2"
-#define BY   "Parrot Cart"
+#include "o2glue.h"
+#include "o2osk.h"
+#include "o2pic.h"
+#include "o2snd.h"
 
-// ---- the screen: 24 rows of 28 characters -------------------------------------------------
-// Each thing shown has its row. say() fills a row; picture() shows the rows.
-// The font has capitals, digits and ! # & ' ( ) * + , - . / : ? _ (the rest
-// show as ?).
-enum {
-    ROW_TITLE = 1, ROW_BY = 2, ROW_STICK = 4, ROW_KEYPAD = 5, ROW_STICK2 = 6, ROW_USB = 8,
-    ROW_PAD = 10, ROW_KEY = 17, ROW_TYPED = 18, ROW_FILE = 20, ROW_FILE_SIZE = 21,
-    ROW_RESET = 22,
-};
-#define ROWS 24
-#define COLS 28                 // (the TV cuts the edges: 2 characters each side are left off)
-static char text[ROWS][COLS + 1];
-// (this picture is in one color; these are the console's numbers for them)
-enum { C_BLACK = 1, C_LGREEN = 3, C_LRED = 9, C_LYELLOW = 11, C_GRAY = 14, C_WHITE = 15 };
+#define LEAD 40                         // the sound's distance behind the machine, in its cycles
 
-static void __attribute__((format(printf, 3, 4))) say(int row, uint8_t color, const char *fmt, ...) {
-    char s[64];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(s, sizeof s, fmt, ap);
-    va_end(ap);
-    int i = 0;
-    for (; i < COLS && s[i]; i++) text[row][i] = s[i] >= 'a' && s[i] <= 'z' ? (char)(s[i] - 32) : s[i];   // the font is upper case
-    text[row][i] = 0;
-    (void)color;
-}
+static arc_screen_t screen;
+static arc_dac_t dac;
+static arc_run_t run;
+static arc_late_t late;
+// the list being made; at the start, the BIOS's and the game's room
+static uint8_t list[CVF_LIST_MAX];
+_Static_assert(CVF_LIST_MAX >= O2_ROM_MAX, "the game is read into the list's room");
+// the card's file system at the start, the picture after (o2pic.h)
+static union {
+    fs_t fs;
+    uint8_t pic[O2PIC_MEM];
+} mem;
+#define fs mem.fs
+static fs_file_t file;
+static uint8_t bios[1024];
 
-static void leave_note(const char *s) {
-    cvf_note(s);                // the menu's bottom line when RESET takes the console back (32 characters at most)
-}
+// ---- the console ---------------------------------------------------------------------
+// between the card's sectors: the console is served all along
+static void tick(void) { cvf_task(time_us_32()); }
 
-// ---- player 1 ---------------------------------------------------------------------------
-static cvin_t in;
-static unsigned presses;
-
-static void player_step(void) {
-    cvin_update(&in);
-    const uint8_t pressed = cvin_pressed(&in);
-    const int key = cvin_key(&in);
-    // YOUR CODE: player 1. in.held (CVIN_UP, CVIN_FIRE_L ...) and in.key
-    // (0-9, CVIN_STAR, CVIN_HASH, -1) are what is down now; pressed and key
-    // what went down since the last step.
-    if (pressed || key >= 0) {
-        presses++;
-        static char note[33];
-        snprintf(note, sizeof note, "Odyssey 2: %u presses", presses);
-        leave_note(note);
+static void send(size_t n) {
+    while (!cvf_publish(list, n)) {
+        cvf_task(time_us_32());
+        cvusb_task();
     }
-    const uint8_t h = in.held;
-    say(ROW_STICK, C_WHITE, "STICK %s%s%s%s FIRE %s%s", h & CVIN_UP ? "UP " : "", h & CVIN_DOWN ? "DOWN " : "",
-        h & CVIN_LEFT ? "LEFT " : "", h & CVIN_RIGHT ? "RIGHT " : "", h & CVIN_FIRE_L ? "L " : "", h & CVIN_FIRE_R ? "R" : "");
-    const char k = in.key < 0 ? '-' : in.key == CVIN_STAR ? '*' : in.key == CVIN_HASH ? '#' : (char)('0' + in.key);
-    say(ROW_KEYPAD, C_WHITE, "KEYPAD %c  PRESSES %u", k, presses);
+    arc_late_published(&late);
+    cvf_task(time_us_32());
 }
 
-// ---- player 2: the console's controller 2 -----------------------------------------------
-// The kernel reads it too (parrotcart_frames(... CONTROLLER2) in CMakeLists.txt),
-// which costs 179 Z80 cycles at the start of each list.
-static void player2_step(uint8_t joy, uint8_t fire, uint8_t lines) {
-    // YOUR CODE: player 2. Low means pressed: joy bits 0-3 up, right, down,
-    // left; fire bit 0 the left button, bit 1 the right; the keypad as
-    // cvin_decode_key() reads it (0-9, CVIN_STAR, CVIN_HASH, -1).
-    const int key = cvin_decode_key(lines);
-    const char k = key < 0 ? '-' : key == CVIN_STAR ? '*' : key == CVIN_HASH ? '#' : (char)('0' + key);
-    say(ROW_STICK2, C_WHITE, "PLAYER 2 %s%s%s%s%s%sKEY %c", joy & 1 ? "" : "UP ", joy & 4 ? "" : "DN ",
-        joy & 8 ? "" : "LT ", joy & 2 ? "" : "RT ", fire & 1 ? "" : "L ", fire & 2 ? "" : "R ", k);
+// a message in the middle of a black screen, sent until the console goes
+// back to the menu
+static void __attribute__((noreturn)) stop(const char *l1, const char *l2, const char *note) {
+    const char *text[24] = {0};
+    text[9] = "ODYSSEY 2";
+    text[11] = l1;
+    text[12] = l2;
+    for (int row = 0; row < 24; row++)
+        for (int r = 0; r < 8; r++) {
+            uint8_t line[ARC_W];
+            memset(line, ARC_BLACK, sizeof line);
+            const char *s = text[row];
+            if (s) {
+                const int n = (int)strlen(s) > 32 ? 32 : (int)strlen(s), col0 = (32 - n) / 2;
+                for (int i = 0; i < n; i++) {
+                    const int c = s[i] >= 32 && s[i] < 96 ? s[i] : '?';
+                    for (int x = 0; x < 8; x++)
+                        if (font8[c - 32][r] >> (7 - x) & 1) line[(col0 + i) * 8 + x] = row == 9 ? 11 : 15;
+                }
+            }
+            for (int cx = 0; cx < 32; cx++) arc_screen_span(&screen, (unsigned)(row * 256 + cx * 8 + r), line + cx * 8);
+        }
+    for (unsigned b = 0; b < 24; b++) arc_screen_band(&screen, b);
+    arc_screen_done(&screen);
+    cvf_note(note);
+    uint8_t psg[10];
+    const int np = arc_dac_silence(&dac, psg);
+    for (;;) send(arc_screen_plain_list(&screen, list, psg, np));
 }
 
-// ---- the USB port -----------------------------------------------------------------------
-static void usb_step(void) {
-    const cvusb_mode_t mode = cvusb_mode();
-    say(ROW_USB, mode == CVUSB_HOST || mode == CVUSB_DEVICE ? C_WHITE : C_LYELLOW, "USB %s", cvusb_mode_name(mode));
+// ---- the machine's frames --------------------------------------------------------------
+// each frame, as the core finishes it, into the slot for the list it belongs to
+// Each frame as the core finishes it. Of two in one list's time (one list
+// in about 70) the second is shown, a frame early; arc_run still counts the
+// list's own (arcrun.h).
+void o2_frame(const uint8_t *pens) {
+    arc_run_vblank(&run, o2_now());
+    o2pic_keep(pens);
 }
 
-// ---- USB game pads ----------------------------------------------------------------------
-// Buttons by where they are: S the bottom face button (B on a Nintendo pad),
-// E the right one, W the left, N the top.
-static const char *const BUTTON[GP_BUTTONS] = {"UP", "DN", "LT", "RT", "S", "E", "W", "N", "L", "R",
-                                               "ZL", "ZR", "-", "+", "HOME", "CAP", "L3", "R3"};
+// ---- the controls ------------------------------------------------------------------------
+static cvin_t in;
+// the joysticks: both from controller 1, or one each (controller 2 or USB
+// pad 2 moving sets that, once), the other way round on the screen's
+// keyboard
+enum { STICKS_BOTH, STICKS_1L, STICKS_1R };
+static int sticks = STICKS_BOTH;
+static bool sticks_chosen;
+static const char *const sticks_label[] = {"STICKS: BOTH", "STICKS: 1L 2R", "STICKS: 1R 2L"};
+static bool star_clean, star_was;       // * goes down and up with no fire button: the keyboard
+static bool start_clean, start_was;     // the same for USB pad 1's +
 
-static void pads_step(void) {
-    for (int n = 0; n < CVUSB_PAD_MAX; n++) {
-        const int row = ROW_PAD + 3 * n;
-        const char *kind = cvusb_pad_kind(n);
-        gamepad_t p;
-        if (!cvusb_pad(n, &p)) {
-            say(row, C_GRAY, "PAD %d %s", n + 1, kind ? "STARTING" : "-");
-            say(row + 1, C_GRAY, "%s", "");
-            say(row + 2, C_GRAY, "%s", "");
+// the USB keyboard's keys held, and how long each has to stay down yet
+// (a tap shorter than the machine's look at its keys still counts)
+static uint8_t kb_down[6], kb_stick;
+static uint8_t kb_hold[O2K_COUNT];
+static int8_t kb_usage_key[256];
+
+static void keyboard(void) {
+    cvkey_t k;
+    while (cvusb_key(&k)) {
+        uint8_t dir = 0;
+        switch (k.usage) {
+        case 0x52: dir = O2_UP; break;
+        case 0x51: dir = O2_DOWN; break;
+        case 0x50: dir = O2_LEFT; break;
+        case 0x4F: dir = O2_RIGHT; break;
+        }
+        if (dir) {
+            kb_stick = k.down ? kb_stick | dir : (uint8_t)(kb_stick & ~dir);
             continue;
         }
-        // YOUR CODE: pad n. p.buttons: the GP_* held (gamepad.h); p.lx, p.ly,
-        // p.rx, p.ry: the sticks, -2048..2047, y up. Pad 1 is player 1 too.
-        char b[64] = "";
-        size_t at = 0;
-        for (int i = 0; i < GP_BUTTONS; i++)
-            if (p.buttons & 1u << i) at += (size_t)snprintf(b + at, sizeof b - at, "%s ", BUTTON[i]);
-        say(row, C_WHITE, "PAD %d %s", n + 1, kind ? kind : "");
-        say(row + 1, C_WHITE, "  %s", at ? b : "-");
-        say(row + 2, C_WHITE, "  L%+5d%+5d R%+5d%+5d", p.lx, p.ly, p.rx, p.ry);
+        int key;
+        if (k.down) {
+            key = o2_key_of(k.ascii);
+            if (k.usage == 0x2A) key = O2K_CLEAR;               // Backspace
+            if (k.usage == 0x58) key = O2K_ENTER;               // the keypad's Enter
+            kb_usage_key[k.usage] = (int8_t)key;
+            if (key >= 0) {
+                kb_down[key >> 3] |= (uint8_t)(1u << (key & 7));
+                kb_hold[key] = 3;
+            }
+        } else {
+            key = kb_usage_key[k.usage];
+            kb_usage_key[k.usage] = -1;
+            if (key >= 0) kb_hold[key] |= 0x80;                 // up, once it has been down long enough
+        }
+    }
+    for (int key = 0; key < O2K_COUNT; key++) {
+        if (kb_hold[key] & 0x7F) kb_hold[key]--;
+        if (kb_hold[key] == 0x80) {
+            kb_hold[key] = 0;
+            kb_down[key >> 3] &= (uint8_t)~(1u << (key & 7));
+        }
     }
 }
 
-// ---- the keyboard -----------------------------------------------------------------------
-#define TYPED (COLS - 6)
-static char typed[TYPED + 1];
-static bool any_key;
-
-// Each key as it goes down and up: k->usage is its USB code (0x04 is A,
-// 0x28 Enter: HID's usage table), k->ascii its character on a US keyboard
-// (0 for none, as the arrows), k->mods the modifiers held (CVKEY_SHIFT,
-// CVKEY_CTRL, CVKEY_ALT, CVKEY_GUI).
-static void key_in(const cvkey_t *k) {
-    any_key = true;
-    say(ROW_KEY, C_WHITE, "KEY %02X %c %s %s%s%s%s", k->usage, k->ascii > 32 && k->ascii < 127 ? k->ascii : ' ',
-        k->down ? "DOWN" : "UP", k->mods & CVKEY_SHIFT ? "SHIFT " : "", k->mods & CVKEY_CTRL ? "CTRL " : "",
-        k->mods & CVKEY_ALT ? "ALT " : "", k->mods & CVKEY_GUI ? "GUI" : "");
-    // YOUR CODE: a key
-    if (!k->down) return;
-    size_t n = strlen(typed);
-    if (k->ascii == '\b') {
-        if (n) typed[n - 1] = 0;
-    } else if (k->ascii == '\r') {
-        typed[0] = 0;
-    } else if (k->ascii >= 32 && k->ascii < 127) {
-        if (n == TYPED) memmove(typed, typed + 1, n--);     // the oldest goes
-        typed[n] = k->ascii;
-        typed[n + 1] = 0;
-    }
-    say(ROW_TYPED, C_LGREEN, "TYPED %s", typed);
+static uint8_t pad_dirs(uint32_t d) {
+    return (uint8_t)((d & GP_UP ? O2_UP : 0) | (d & GP_DOWN ? O2_DOWN : 0) | (d & GP_LEFT ? O2_LEFT : 0) |
+                     (d & GP_RIGHT ? O2_RIGHT : 0));
 }
 
-static void keyboard_step(void) {
-    if (any_key) return;
-    cvusb_status_t s;
-    cvusb_status(&s);
-    say(ROW_KEY, C_GRAY, s.keyboards ? "KEYBOARD: TYPE SOMETHING" : "KEYBOARD -");
+static void controls(void) {
+    uint8_t joy, fire, lines;
+    cvf_input(&joy, &fire, &lines);
+    cvin_frame(&in, joy, fire, lines);
+    cvin_update(&in);
+    (void)cvin_pressed(&in);
+    (void)cvin_key(&in);
+    keyboard();
+
+    // player 1: the console's controller 1 and USB pad 1 (cvin has both)
+    uint8_t p1 = (uint8_t)((in.held & 15) | (in.held & (CVIN_FIRE_L | CVIN_FIRE_R) ? O2_FIRE : 0) | kb_stick);
+    // player 2: controller 2 and USB pad 2
+    uint8_t joy2, fire2, lines2;
+    cvf_input2(&joy2, &fire2, &lines2);
+    uint8_t p2 = (uint8_t)((~joy2 & 15) | ((~fire2 & 3) ? O2_FIRE : 0));
+    gamepad_t pad;
+    if (cvusb_pad(1, &pad))
+        p2 |= (uint8_t)(pad_dirs(cvusb_pad_dirs(&pad)) | (pad.buttons & (GP_SOUTH | GP_EAST | GP_WEST | GP_NORTH) ? O2_FIRE : 0));
+    if (p2 && !sticks_chosen) {
+        sticks = STICKS_1L;
+        sticks_chosen = true;
+    }
+
+    uint8_t down[6];
+    memcpy(down, kb_down, sizeof down);
+    // the keypads' digits are the machine's, and # its Enter
+    const int keys[2] = {in.key, cvin_decode_key(lines2)};
+    for (int i = 0; i < 2; i++) {
+        const int k = keys[i];
+        const int o2k = k >= 0 && k <= 9 ? o2_key_of((char)('0' + k)) : k == CVIN_HASH ? O2K_ENTER : -1;
+        if (o2k >= 0) down[o2k >> 3] |= (uint8_t)(1u << (o2k & 7));
+    }
+
+    // * (or pad 1's top button, which cvin makes *), or pad 1's +: the
+    // screen's keyboard, on and off, when let go with no fire button held
+    // on the way (the SDK's way back to the menu is both fire buttons and *)
+    const bool star = in.key == CVIN_STAR;
+    if (star && !star_was) star_clean = true;
+    if (star && (in.held & (CVIN_FIRE_L | CVIN_FIRE_R))) star_clean = false;
+    bool toggle = !star && star_was && star_clean;
+    star_was = star;
+    gamepad_t pad1;
+    const bool start = cvusb_pad(0, &pad1) && (pad1.buttons & GP_PLUS);
+    if (start && !start_was) start_clean = true;
+    if (start && (pad1.buttons & GP_MINUS)) start_clean = false;
+    toggle |= !start && start_was && start_clean;
+    start_was = start;
+    if (toggle) {
+        if (osk_is_open()) osk_close();
+        else osk_open();
+    }
+
+    if (osk_is_open()) {
+        osk_sticks_label(sticks_label[sticks]);
+        switch (osk_step(in.held, down)) {
+        case OSK_RESET: o2_reset(); break;
+        case OSK_STICKS:
+            sticks = (sticks + 1) % 3;
+            sticks_chosen = true;
+            osk_sticks_label(sticks_label[sticks]);
+            break;
+        default: break;
+        }
+        p1 = 0;                         // the stick is the keyboard's while it's up
+    }
+    if (osk_is_open()) o2pic_over(osk_line, osk_version(), OSK_Y, ARC_H);
+    else o2pic_over_off();
+
+    switch (sticks) {
+    case STICKS_BOTH: o2_sticks(p1, p1); break;
+    case STICKS_1L: o2_sticks(p1, p2); break;
+    default: o2_sticks(p2, p1); break;
+    }
+    o2_keys(down);
 }
 
-// ---- the file it was opened with --------------------------------------------------------
-// Pressing A on one of its files (.bin) in the card's folders starts
-// the plugin with that file: the menu puts its path, and where it is on the
-// card, in the launch block (cvlaunch.h). Started from the Plugins page,
-// the block has no path. Open the file with cvsd_open_launched(), not by
-// its path, because a character outside ASCII is ? in the path.
-static fs_t open_fs;            // (static: the file system's structures are big)
-static fs_file_t open_f;
-static uint8_t open_sector[512];
-
-// Once, at the start: the card's start takes a second or so, with the
-// screen standing still.
-static void open_start(void) {
-    const cvl_t *b = cvf_launch();                      // the launch block, or NULL
-    if (!b || !b->path[0]) {
-        say(ROW_FILE, C_GRAY, "FILE -");
-        say(ROW_FILE_SIZE, C_GRAY, "  PICK ONE IN THE MENU");
-        return;
-    }
+// ---- the start ---------------------------------------------------------------------------
+static void start(void) {
+    const cvl_t *b = cvf_launch();
+    if (!b || !b->path[0]) stop("PICK A GAME IN THE MENU", "(A .BIN FILE)", "Odyssey 2: no game");
     const char *slash = strrchr(b->path, '/');
     const char *name = slash ? slash + 1 : b->path;
-    say(ROW_FILE, C_WHITE, "FILE %s", name);
-    static char note[33];
-    const int r = cvsd_open_launched(&open_fs, b, false, &open_f);    // false: it won't be written to
+    static char note[40];
+    const int r = cvsd_open_launched(&fs, b, false, &file);
     if (r != FS_OK) {
-        say(ROW_FILE_SIZE, C_LRED, "  %s", r == FS_EIO ? "THE CARD DIDN'T START" : "IT WON'T OPEN");
-        snprintf(note, sizeof note, "Can't open %.21s", name);
-        leave_note(note);
-        return;
+        snprintf(note, sizeof note, "Odyssey 2: can't open %.17s", name);
+        stop(r == FS_EIO ? "THE CARD DIDN'T START" : "THE GAME WON'T OPEN", "", note);
     }
-    // YOUR CODE: read the file. Sector k of it, 512 bytes, is at
-    // fs_lba(&open_fs, k) on the card (0 past its end). Here the first one
-    // is read. For a big file, read a few sectors a pass from the loop, so
-    // the loop keeps turning (the kit's examples/open-file).
-    const bool read = open_f.size == 0 || cvsd_read(fs_lba(&open_fs, 0), open_sector);
-    say(ROW_FILE_SIZE, read ? C_WHITE : C_LRED, "  %lu BYTES%s", (unsigned long)open_f.size, read ? "" : ", A READ FAILED");
-    snprintf(note, sizeof note, "Opened %.25s", name);
-    leave_note(note);
-}
+    if (file.size > O2_ROM_MAX) stop("THIS GAME IS TOO BIG", "(16K AT MOST)", "Odyssey 2: game too big");
 
-// ---- the step: every TV frame -----------------------------------------------------------
-static void step(void) {
-    player_step();
-    usb_step();
-    pads_step();
-    keyboard_step();
-    // YOUR CODE: your plugin's step
-}
-
-// ---- the picture ------------------------------------------------------------------------
-// The frame kernel sets up Graphics II: 768 names at $1800 say which tile
-// is at each 8x8 place, and each third of the screen has its own 256 tiles:
-// patterns at $0000, colors at $2000, 8 bytes a tile. Here tiles 32-95 are
-// the font, in each third, and a place's name is its character.
-//
-// want[] is the video memory the plugin wants and shown[] what the console
-// will hold once the lists sent so far have run. Each frame's list carries
-// as many of the bytes that differ as fit in its time (the kit's examples/frames).
-#define NAMES    0x1800
-#define SPRITES  0x1B00         // (the sprites' tables, to $1FFF: not written)
-#define COLORS   0x2000
-#define VRAM_END 0x3800
-static uint8_t want[VRAM_END], shown[VRAM_END];
-
-static void picture_start(void) {
-    for (int third = 0; third < 3; third++)
-        for (int ch = 32; ch < 96; ch++)
-            for (int r = 0; r < 8; r++) {
-                const int i = third * 0x800 + ch * 8 + r;
-                want[i] = font8[ch - 32][r];
-                want[COLORS + i] = 0xF0 | C_BLACK;      // white on black
-                shown[i] = (uint8_t)~want[i];           // what the console has there isn't known: send it
-                shown[COLORS + i] = (uint8_t)~want[COLORS + i];
-            }
-    memset(shown + NAMES, 0xFF, 768);
-}
-
-// The whole picture, every frame
-static void picture(void) {
-    // YOUR CODE: your picture. This one is the rows of text.
-    for (int r = 0; r < ROWS; r++) {
-        const int n = (int)strlen(text[r]);
-        for (int col = 0; col < 32; col++) {
-            const int i = col - 2;                      // two places each side: the TV cuts the edges
-            const char ch = i >= 0 && i < n ? text[r][i] : ' ';
-            want[NAMES + 32 * r + col] = (uint8_t)(ch >= 32 && ch < 96 ? ch : '?');
-        }
+    // the BIOS, through the list's room as scratch, then the game into it
+    uint8_t *cart = list;
+    arc_rom_t rom = {"o2rom.bin", 1024, O2_BIOS_O2, bios};
+    uint32_t found = arc_roms_load(&fs, "/ODYSSEY2", "/ODYSSEY2.ZIP", &rom, 1, cart, O2_ROM_MAX, tick);
+    if (!found) {
+        rom = (arc_rom_t){"c52.bin", 1024, O2_BIOS_C52, bios};
+        found = arc_roms_load(&fs, "/ODYSSEY2", NULL, &rom, 1, cart, O2_ROM_MAX, tick);
     }
-}
+    if (!found) stop("PUT THE BIOS IN /ODYSSEY2", "O2ROM.BIN, 1K", "Odyssey 2: no BIOS in /ODYSSEY2");
 
-// What each command costs in Z80 cycles (gbkernel.asm's header)
-#define FRAME_T     (262 * 228)
-#define BLANK_T     (70 * 228)
-#define BLANK_LIMIT (BLANK_T - 2000)    // the first part must end inside the blank...
-#define LIST_LIMIT  (FRAME_T - 4000)    // ...and the list well inside the frame
-#define RUN_T       106
-#define PSG_T(n)    (75 + 52 * (n))     // with the ~29 T the sound chip holds the Z80 for at each byte
-#define END_T       54
-static uint8_t list[CVF_LIST_MAX];
-static size_t len;
-static uint32_t cost, cursor;
-
-// The bytes of want[] that differ from shown[], as runs, until `limit`
-// cycles are used up at per_byte cycles a byte. Everything in a list must
-// be safe to run twice: with nothing new, the console runs the last again.
-static void diff(uint32_t limit, uint32_t per_byte) {
-    for (uint32_t scanned = 0; scanned < VRAM_END;) {
-        if (cursor == SPRITES) cursor = COLORS;
-        const uint32_t i = cursor, end = i < NAMES ? NAMES : i < SPRITES ? SPRITES : VRAM_END;
-        if (want[i] == shown[i]) {
-            cursor = (cursor + 1) % VRAM_END;
-            scanned++;
-            continue;
-        }
-        if (cost + RUN_T + per_byte > limit) return;
-        // a run from here: up to 255 bytes, to the table's end, while the
-        // time lasts, stopping at 4 bytes in a row that are right already
-        uint32_t n = 0, same = 0;
-        while (n < 255 && i + n < end && cost + RUN_T + per_byte * (n + 1) <= limit) {
-            same = want[i + n] == shown[i + n] ? same + 1 : 0;
-            if (same == 4) break;
-            n++;
-        }
-        n -= same == 4 ? 3 : same;                      // not the right ones at its end
-        list[len++] = 1;
-        list[len++] = (uint8_t)i;
-        list[len++] = (uint8_t)(i >> 8 | 0x40);
-        list[len++] = (uint8_t)n;
-        memcpy(list + len, want + i, n);
-        memcpy(shown + i, want + i, n);                 // it will be so, once this list has run
-        len += n;
-        cost += RUN_T + per_byte * n;
-        cursor = (i + n) % VRAM_END;
-        scanned += n;
+    // the game: open again, as finding the BIOS opened other files (fs_t has
+    // one open file, and fs_lba reads that one's)
+    if (fs_open(&fs, &file) != FS_OK) stop("THE GAME WON'T OPEN", "", "Odyssey 2: can't open the game");
+    memset(cart, 0, O2_ROM_MAX);
+    for (uint32_t k = 0; k * 512 < file.size; k++) {
+        const uint32_t lba = fs_lba(&fs, k);
+        if (!lba || !cvsd_read(lba, cart + k * 512)) stop("THE GAME WON'T READ", "", "Odyssey 2: read failed");
+        tick();
     }
-}
-
-// ---- the sound ----------------------------------------------------------------------------
-// The sound chip's ten bytes: tone low, tone high and volume for voices 0
-// to 2, then the noise's volume (a volume's low 4 bits: 0 loudest, 15 off).
-// Every list carries all of them, changed or not. Now and then the console
-// reads a byte from the cart wrong, and a register written only once would
-// keep the wrong value, a drone, until RESET.
-static uint8_t psg[10] = {0x80, 0x00, 0x9F, 0xA0, 0x00, 0xBF, 0xC0, 0x00, 0xDF, 0xFF};   // all off
-
-static void sound(void) {
-    // YOUR CODE: your sound, into psg[]. Make it about as loud as an
-    // ordinary ColecoVision cartridge (docs/testing.md, "How loud").
-    list[len++] = 2;
-    list[len++] = sizeof psg;
-    memcpy(list + len, psg, sizeof psg);
-    len += sizeof psg;
-    cost += PSG_T(sizeof psg);
-}
-
-// ---- the start, and the loop ------------------------------------------------------------
-static void rows_start(void) {
-    say(ROW_TITLE, C_LYELLOW, "%s", NAME);
-    say(ROW_BY, C_GRAY, "BY %s", BY);
-    say(ROW_RESET, C_GRAY, "RESET: BACK TO THE MENU");
+    switch (o2_start(bios, cart, file.size)) {
+    case O2_IS_BIOS: stop("THAT'S THE BIOS", "PICK A GAME", "Odyssey 2: that's the BIOS");
+    case O2_BAD_SIZE: stop("NOT AN ODYSSEY 2 GAME", "(2K, 4K, 8K, 12K OR 16K)", "Odyssey 2: not a game");
+    default: break;
+    }
 }
 
 int main(void) {
-    // First thing: the console is parked, waiting for a cartridge to appear.
     static const cvf_config_t cfg = {gbkernel_bin, GBKERNEL_BIN_LEN, handoff_bin, HANDOFF_BIN_LEN};
     cvf_start(&cfg);
-    cvd_start();
-    picture_start();
+    arc_screen_init(&screen);
+    arc_dac_init(&dac);
     cvin_init(&in);
-    leave_note(NAME);
-    rows_start();
-    open_start();
-    cvusb_start();              // after the kernel's start: a host, for what is plugged into the hub
+    memset(kb_usage_key, -1, sizeof kb_usage_key);
+    cvusb_start();
+    start();
+    o2pic_init(mem.pic);                // (the card is done with: its RAM is the picture's now)
 
-    // YOUR CODE: set up your plugin here
-
-    bool pending = false;       // a list is made and not taken yet
-    uint32_t seen = 0;
+    arc_run_start(&run, o2_now(), ARC_CYCLES_Q16(O2_CPU_HZ), LEAD, 4);
+    o2snd_init(o2_now());
+    arc_late_start(&late, cvf_frames(), cvf_waiting());
+    uint32_t pics = 0, t_note = time_us_32();
     for (;;) {
-        const uint32_t t = time_us_32();
-        // Every pass: is the console still on, has RESET been pressed? On
-        // RESET this doesn't return: the cart goes back to the menu.
-        cvf_task(t);
-        cvusb_task();           // every pass: the USB port's work (it never waits)
-        cvkey_t k;
-        while (cvusb_key(&k)) key_in(&k);
-        // Never drop a list: shown[] already counts on it. Offer it until it is taken.
-        if (pending && cvf_publish(list, len)) pending = false;
-        if (pending || cvf_frames() == seen) continue;
-        seen = cvf_frames();                            // a TV frame has started: make the list for the next
-        uint8_t joy, fire, key;
-        cvf_input(&joy, &fire, &key);                   // the controller, as the console read it this frame
-        cvin_frame(&in, joy, fire, key);
-        cvf_input2(&joy, &fire, &key);                  // controller 2, the same way
-        player2_step(joy, fire, key);
-        step();
-        picture();
-        len = 0;
-        cost = 660;                                     // the kernel's own start of a frame (480, and 179 for controller 2)
-        sound();                                        // the whole sound chip, every list
-        diff(BLANK_LIMIT, 23);                          // the blank part: 23 cycles a byte
-        list[len++] = 0;
-        cost += END_T;
-        diff(LIST_LIMIT, 31);                           // while the picture is drawn: 31
-        list[len++] = 0;
-        pending = true;
+        cvusb_task();
+        controls();
+        o2_run_to(arc_run_next(&run));
+        if (arc_run_picture(&run, screen.dirty) >= 0) o2pic_draw(&screen);
+        int16_t s[ARC_PCM_N];
+        o2snd_render(run.target - LEAD, s, ARC_PCM_N);
+        send(arc_screen_pcm_list(&screen, list, arc_dac_samples(&dac, s, ARC_PCM_N)));
+        if (time_us_32() - t_note >= 1000000) {
+            static char note[48];
+            snprintf(note, sizeof note, "O2 %08lX %lu/s %lu late", (unsigned long)o2_crc(),
+                     (unsigned long)(run.pictures - pics), (unsigned long)arc_late(&late, cvf_frames(), cvf_waiting()));
+            cvf_note(note);
+            pics = run.pictures;
+            t_note += 1000000;
+        }
     }
 }

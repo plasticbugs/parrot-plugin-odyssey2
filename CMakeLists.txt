@@ -17,9 +17,25 @@ set(BUILD_EPOCH 1795910400)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
-add_executable(odyssey_2 src/main.c)
-parrotcart_frames(odyssey_2 CONTROLLER2)   # a whole picture every TV frame: the frame kernel,
-                                  # reading the console's controller 2 too (cvf_input2)
+add_executable(odyssey_2 src/main.c src/o2glue.c src/o2osk.c src/o2pic.c src/o2snd.c)
+# lists that run back to back, so the sound's samples come at an even rate;
+# the console's controller 2 is read too (cvf_input2), for player 2
+parrotcart_frames(odyssey_2 CONTROLLER2 BACK_TO_BACK)
+
+# the kit's arcade library: the bitmap screen, the DAC, the BIOS's loader,
+# and lib/scalen for the picture's lines
+target_sources(odyssey_2 PRIVATE
+    ${PARROTCART_DIR}/lib/arcade/arclist.c ${PARROTCART_DIR}/lib/arcade/arcdac.c
+    ${PARROTCART_DIR}/lib/arcade/arcscreen.c ${PARROTCART_DIR}/lib/arcade/arcroms.c
+    ${PARROTCART_SDK}/sdk/swzip.c ${PARROTCART_DIR}/lib/scalen/scalen.c)
+
+# O2EM's core (vendor/o2em/VENDORED.md), as pico-pacPlus builds it: its
+# own files at -O3 with their warnings off, its platform header o2em_cart.h
+file(GLOB O2EM_SOURCES ${CMAKE_CURRENT_LIST_DIR}/vendor/o2em/*.c)
+target_sources(odyssey_2 PRIVATE ${O2EM_SOURCES})
+set_source_files_properties(${O2EM_SOURCES} PROPERTIES COMPILE_OPTIONS "-w;-O3;-fno-data-sections")
+target_include_directories(odyssey_2 PRIVATE vendor/o2em src)
+target_compile_definitions(odyssey_2 PRIVATE __O2EM_PICO__ PICO_RP2350=1)
 
 # The features (docs/features.md). Each one links its code, sets up the
 # USB port with only what it needs, and puts its flag in the .CVP's USES:
