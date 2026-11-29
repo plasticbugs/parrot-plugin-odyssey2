@@ -14,7 +14,8 @@
  *   Changed for the Parrot Cart (2026): the picture and collision buffers are
  *   static memory, not the heap; the picture can be packed at 4 bits a pixel
  *   with the collision buffer kept whole (O2EM_CART_PACK_VSCREEN), and then
- *   mputvid() draws a run at a time; includes o2em_cart.h in place of
+ *   mputvid() draws a run at a time and draw_grid() finds a bar's lines in
+ *   the clip window without trying each; includes o2em_cart.h in place of
  *   o2em_pico.h.
  */
 /*
@@ -31,6 +32,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 #include <stdio.h>
 #include "types.h"
 #include "vmachine.h"
@@ -398,13 +400,36 @@ void O2EM_HOT_FUNC(mputvid)(unsigned int ad, unsigned int len, Byte d, Byte c)
 			vscreen[a >> 1] = (vscreen[a >> 1] & 0x0f) | (v << 4);
 			a++;
 		}
+		if (a + 16 <= e) {
+			memset(vscreen + (a >> 1), v | (v << 4), (e - a) >> 1);
+			a += (e - a) & ~1u;
+		}
 		for (; a + 1 < e; a += 2)
 			vscreen[a >> 1] = v | (v << 4);
 		if (a < e)
 			vscreen[a >> 1] = (vscreen[a >> 1] & 0xf0) | v;
+		/* the collisions: a byte at a time to a word's edge, then a word */
 		acc = 0;
-		for (i = 0; i < n; i++)
-			acc |= (col[ad + i] |= c);
+		{
+			Byte *cp = col + ad;
+			i = 0;
+			while (i < n && (((uintptr_t)(cp + i)) & 3))
+				acc |= (cp[i++] |= c);
+			if (i + 4 <= n) {
+				uint32_t cc = c * 0x01010101u, wacc = 0, w4;
+				for (; i + 4 <= n; i += 4) {
+					memcpy(&w4, cp + i, 4);
+					w4 |= cc;
+					memcpy(cp + i, &w4, 4);
+					wacc |= w4;
+				}
+				wacc |= wacc >> 16;
+				wacc |= wacc >> 8;
+				acc |= (Byte)wacc;
+			}
+			while (i < n)
+				acc |= (cp[i++] |= c);
+		}
 		coltab[c] |= acc;
 	}
 }
@@ -503,6 +528,19 @@ static void O2EM_HOT_FUNC(draw_grid)()
 		for (x=0; x<8; x++) {
 			pn1 = pnt + (((x*24)+24) * BMPW) + BMP_XOFFS;
 			if (d & mask) {
+#if defined(__O2EM_PICO__) && O2EM_PACK_VSCREEN && !O2EM_PACK_COL
+				/* Parrot Cart: the same lines as below, found without
+				 * trying each of the 24 */
+				int i0 = 0, i1 = 24;
+				if ((long)pn1 < clip_low)
+					i0 = (int)((clip_low - (long)pn1 + BMPW - 1) / BMPW);
+				if ((long)pn1 + 23L * BMPW > clip_high)
+					i1 = clip_high < (long)pn1 ? 0 : (int)((clip_high - (long)pn1) / BMPW) + 1;
+				for (i = i0; i < i1; i++) {
+					color = ColorVector[x*24+24+i];
+					mputvid(pn1 + i * BMPW, w, (color & 0x07) | ((color & 0x40) >> 3) | (color & 0x80 ? 0 : 8), COL_VGRID);
+				}
+#else
 				for(i=0; i<24; i++) {
 					if ((pn1 >= (unsigned long)clip_low) && (pn1 <= (unsigned long)clip_high)) {
 						color = ColorVector[x*24+24+i];
@@ -510,6 +548,7 @@ static void O2EM_HOT_FUNC(draw_grid)()
 					}
 					pn1+=BMPW;
 				}
+#endif
 			}
 			mask = mask << 1;
 		}

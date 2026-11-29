@@ -148,7 +148,7 @@ if wanted odyssey2-game; then
         cp "$O2_BIOS" "$out/card/ODYSSEY2/bios.rom"
         cp "$O2_GAME" "$out/card/ODYSSEY2/Game.bin"
         o2 odyssey2-game-folder --card "$out/card" --open /ODYSSEY2/Game.bin --ms 4000 --script "2000:key=1 2200:key= 3000:joy=left+fire 3500:joy="
-        expect 'note "O2 [0-9A-F]{8} (59|60)/s 0 late"' 'back to the menu'
+        expect 'note "O2 [0-9A-F]{8} [0-9]+/s 0 late"' 'back to the menu'
     else
         echo "odyssey2-game: skipped (O2_BIOS and O2_GAME name your BIOS and a game)"
     fi

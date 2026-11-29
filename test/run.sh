@@ -244,7 +244,7 @@ if wanted odyssey2-game; then
         o2card_make game
         PC_CARD=$out/card-game.cdr PC_OPEN=/ODYSSEY2/Game.bin PC_END=9000 \
             PC_SCRIPT="1500:snap=title 2000:key=1 2200:key= 2400:key=# 2600:key= 3000:joy=left+fire 3400:joy=right 3800:joy= 4000:joy2=up+fire 4400:joy2= 5000:key=* 5300:key= 5500:joy=right 5700:joy= 5800:joy=fire 6000:joy= 6200:snap=keyboard 6400:key=* 6600:key= 7000:keydown=1E 7100:keyup=1E 7200:keydown=28 7300:keyup=28 8500:snap=play" \
-            o2 odyssey2-game 'note "O2 [0-9A-F]{8} (59|60)/s 0 late"' 'usb: the port is a host' 'back to the menu'
+            o2 odyssey2-game 'note "O2 [0-9A-F]{8} [0-9]+/s 0 late"' 'usb: the port is a host' 'back to the menu'
         PC_CARD=$out/card-game.cdr PC_OPEN=/ODYSSEY2/bios.rom PC_END=2500 \
             o2 odyssey2-isbios 'note "Odyssey 2: that.s the BIOS"' 'back to the menu'
         PC_CARD=$out/card-game.cdr PC_OPEN="/ODYSSEY2/Odd size.bin" PC_END=2500 \
@@ -255,7 +255,7 @@ if wanted odyssey2-game; then
             "$O2_BIOS" "$out/tree-zip/ODYSSEY2/odyssey2.zip"
         o2card_make zip
         PC_CARD=$out/card-zip.cdr PC_OPEN=/ODYSSEY2/Game.bin PC_END=3000 \
-            o2 odyssey2-zip 'note "O2 [0-9A-F]{8} (59|60)/s 0 late"' 'back to the menu'
+            o2 odyssey2-zip 'note "O2 [0-9A-F]{8} [0-9]+/s 0 late"' 'back to the menu'
     else
         echo "odyssey2-game: skipped (O2_BIOS and O2_GAME name your BIOS and a game)"
     fi

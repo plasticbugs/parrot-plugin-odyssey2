@@ -116,6 +116,7 @@ int o2_key_of(char c) {
     for (int k = 12; k < O2K_COUNT; k++)
         if (names[k][1] == 0 && names[k][0] == c) return k;
     switch (c) {
+    case ' ': return O2K_SPACE;
     case '\b': return O2K_CLEAR;
     case '\r': case '\n': return O2K_ENTER;
     default: return -1;
