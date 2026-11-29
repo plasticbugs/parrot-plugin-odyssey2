@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define O2_CPU_HZ   357955u     // the 8048's machine cycles a second: 5.369318 MHz / 15
+#define O2_CPU_HZ   357955u     // the 8048's machine cycles a second: 5.369318 MHz / 15 (o2_hz())
 #define O2_W        320         // O2EM's picture, in its pens (0-15)
 #define O2_H        240
 #define O2_ROM_MAX  16384       // the biggest cartridge the plugin takes (8 banks of 2K)
@@ -33,6 +33,15 @@ void o2_reset(void);
 // Run to the CPU's cycle t (from the start)
 void o2_run_to(uint64_t t);
 uint64_t o2_now(void);
+// How fast to run the game started: the CPU's cycles a second. O2EM runs a
+// game at its frame rate (60 a second, 50 for a European one), each frame
+// a set number of cycles (5,964, more for a few games it knows by CRC:
+// Pick Axe Pete has 12,000), so this is those multiplied, as O2EM has it:
+// 357,840 for most games, close to O2_CPU_HZ.
+uint32_t o2_hz(void);
+// A TV line for the sound (o2snd_init), in quarter cycles: the frame's
+// cycles over its 262 lines (312 at 50 a second)
+int o2_line_q4(void);
 
 // The plugin's: a frame is done, O2_W x O2_H pens (called from inside o2_run_to)
 void o2_frame(const uint8_t *pens);

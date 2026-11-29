@@ -12,7 +12,8 @@
  *   Main O2 machine emulation
  *
  *   Changed for the Parrot Cart (2026): the data ROM is 4K and its reads stay in
- *   it; writes to the sound registers go to the plugin's sound too.
+ *   it; writes to the sound registers go to the plugin's sound too;
+ *   o2em_fps() says the frame rate the game was set to.
  *   Includes o2em_cart.h in place of o2em_pico.h.
  */
 
@@ -47,6 +48,7 @@ static Byte x_latch,y_latch;
 static int romlatch=0;
 static Byte line_count;
 static int fps = FPS_NTSC;
+int o2em_fps(void) { return fps; }
 
 #ifdef __O2EM_PICO__
 #define SNAPED_TOTAL ((MAXLINES+2*MAXSNAP) * 256 * 2)

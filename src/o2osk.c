@@ -137,7 +137,9 @@ void osk_line(int y, uint8_t *out) {
             const char ch = x < len ? label[x] : ' ';
             const int g = ch >= 32 && ch < 96 ? ch : '?';
             uint8_t *p = out + (c->col + x) * 8;
-            for (int b = 0; b < 8; b++) p[b] = (font8[g - 32][r] >> (7 - b) & 1) ? fg : bg;
+            // (font8 draws '=' as '?': the key's own two bars here)
+            const uint8_t bits = g == '=' ? (r == 2 || r == 4 ? 0x7E : 0) : font8[g - 32][r];
+            for (int b = 0; b < 8; b++) p[b] = (bits >> (7 - b) & 1) ? fg : bg;
         }
     }
 }

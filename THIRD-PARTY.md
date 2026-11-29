@@ -1,6 +1,18 @@
 # What in this repository came from elsewhere
 
-The plugin's code is MIT (`LICENSE`). The plugin template it started from
+The plugin's code is MIT (`LICENSE`), but for two parts that came from
+other projects:
+
+| Where | What | License |
+|---|---|---|
+| `vendor/o2em/` | O2EM 2 1.51's core: the 8048, the 8244's picture and the machine (Daniel Boris, Andre de la Rocha, Arlindo M. de Oliveira, LABBE Corentin), as [pico-pacPlus](https://github.com/PicoPlus-devel/pico-pacPlus) ports it to the RP2350 (31b5eb3), with the Parrot Cart's changes listed in its `VENDORED.md` and marked at the top of each changed file. [O2EM](https://sourceforge.net/projects/o2em/) | Clarified Artistic License (`vendor/o2em/LICENSE.TXT`) |
+| `src/o2snd.c`, `src/o2snd.h` | the 8244's sound, in C after MAME's `src/devices/video/i8244.cpp` (Wilbert Pol, hap) | BSD 3-Clause (`src/LICENSE-o2snd`) |
+
+A built plugin contains both, so the README credits them. The Clarified
+Artistic License lets the changed core go out in a built plugin with its
+source, changes and all: this repository, at the release's tag.
+
+The plugin template it started from
 (its build files, `lib/`, `test/`, `tools/`, `docs/` and workflows) and
 the copy of the cart's SDK in `sdk/` are by the Parrot Cart contributors,
 under the MIT license below. These parts came from other projects and keep

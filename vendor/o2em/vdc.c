@@ -13,8 +13,9 @@
  *
  *   Changed for the Parrot Cart (2026): the picture and collision buffers are
  *   static memory, not the heap; the picture can be packed at 4 bits a pixel
- *   with the collision buffer kept whole (O2EM_CART_PACK_VSCREEN); includes
- *   o2em_cart.h in place of o2em_pico.h.
+ *   with the collision buffer kept whole (O2EM_CART_PACK_VSCREEN), and then
+ *   mputvid() draws a run at a time; includes o2em_cart.h in place of
+ *   o2em_pico.h.
  */
 /*
  * memory map
@@ -377,6 +378,37 @@ void clearscr()
 /* d is color, what a good variable name!!
  * c is COL_HGRID(0x20 or COL_CHAR(0x80) or 8
  * */
+#if defined(__O2EM_PICO__) && O2EM_PACK_VSCREEN && !O2EM_PACK_COL
+/* Parrot Cart: the same as the one below, a run at a time: the picture two
+ * pixels a byte where it can, and coltab[c] once for the run (the OR of the
+ * same values) */
+void O2EM_HOT_FUNC(mputvid)(unsigned int ad, unsigned int len, Byte d, Byte c)
+{
+	unsigned int i, n, a, e;
+	Byte v, acc;
+	if (len >= sizeof(coltab)) return;
+	if (c >= sizeof(coltab)) return;
+	if ((ad > (unsigned long)clip_low) && (ad < (unsigned long)clip_high)) {
+		n = len;
+		if (n > BMPW * BMPH - ad) n = BMPW * BMPH - ad;
+		v = d & 0x0f;
+		a = ad;
+		e = ad + n;
+		if ((a & 1) && a < e) {
+			vscreen[a >> 1] = (vscreen[a >> 1] & 0x0f) | (v << 4);
+			a++;
+		}
+		for (; a + 1 < e; a += 2)
+			vscreen[a >> 1] = v | (v << 4);
+		if (a < e)
+			vscreen[a >> 1] = (vscreen[a >> 1] & 0xf0) | v;
+		acc = 0;
+		for (i = 0; i < n; i++)
+			acc |= (col[ad + i] |= c);
+		coltab[c] |= acc;
+	}
+}
+#else
 void O2EM_HOT_FUNC(mputvid)(unsigned int ad, unsigned int len, Byte d, Byte c)
 {
 	unsigned int i;
@@ -411,6 +443,7 @@ void O2EM_HOT_FUNC(mputvid)(unsigned int ad, unsigned int len, Byte d, Byte c)
 		}
 	}
 }
+#endif
 
 /*============================================================================*/
 /*============================================================================*/

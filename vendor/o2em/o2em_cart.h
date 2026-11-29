@@ -241,5 +241,8 @@ extern uint64_t o2em_clock, o2em_stop;
 /* the sound registers ($A7-$AA) as the CPU writes them (vmachine.c's
  * ext_write), at o2em_clock */
 void o2em_sound_write(int reg, int value);
+// the frames a second the game runs at (vmachine.c's fps: 60, or 50 for a
+// European game), each evblclk cycles long
+int o2em_fps(void);
 
 #endif

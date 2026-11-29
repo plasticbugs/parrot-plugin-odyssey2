@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Parrot Cart
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) Wilbert Pol, hap and the MAME team (MAME's i8244.cpp)
+// Copyright (c) 2026 Parrot Cart (this C version)
+// (the license's text: src/LICENSE-o2snd)
 //
 // o2snd.c -- the 8244's sound (o2snd.h). The shift register's rules are
 // MAME's i8244_device::sound_update() (BSD-3-Clause, Wilbert Pol and hap):
@@ -14,9 +16,9 @@
 #include <stdbool.h>
 #include <string.h>
 
-// Time is in quarter cycles of the CPU, so a TV line is a whole number:
-// 227.5 of the 8244's 3.58 MHz clocks, 10 to a CPU cycle, is 22.75 cycles
-#define LINE_Q   91
+// Time is in quarter cycles of the CPU, so a TV line is close to a whole
+// number: 227.5 of the 8244's 3.58 MHz clocks, 10 to a CPU cycle, is 22.75
+// cycles (o2snd_init has it)
 
 typedef struct {
     uint64_t tq;                        // when
@@ -35,17 +37,19 @@ static struct {
     ev_t ev[EVS];
     unsigned head, tail;
     int full;                           // a full-volume bit's size in samples
+    int line_q;                         // a TV line, in quarter cycles
     int32_t prev_in, prev_out;          // the DC filter
 } s;
 
 void o2snd_gain(int full) { s.full = full; }
 
-void o2snd_init(uint64_t t) {
-    const int full = s.full ? s.full : 18000;
+void o2snd_init(uint64_t t, int line_q) {
+    const int full = s.full ? s.full : 36000;   // (tools/loudness.sh: near a cartridge)
     memset(&s, 0, sizeof s);
     s.full = full;
+    s.line_q = line_q > 0 ? line_q : 91;
     s.tq = t * 4;
-    s.next_line = s.tq + LINE_Q;
+    s.next_line = s.tq + (uint64_t)s.line_q;
 }
 
 static void apply(const ev_t *e) {
@@ -104,7 +108,7 @@ void o2snd_render(uint64_t t, int16_t *out, int n) {
             if (ev) apply(&s.ev[s.tail++ % EVS]);
             else if (s.tq == s.next_line) {
                 line();
-                s.next_line += LINE_Q;
+                s.next_line += (uint64_t)s.line_q;
             }
         }
         // the average, then the DC out (a first-order high pass near 20 Hz)

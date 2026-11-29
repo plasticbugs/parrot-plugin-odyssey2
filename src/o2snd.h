@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Parrot Cart
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) Wilbert Pol, hap and the MAME team (MAME's i8244.cpp)
+// Copyright (c) 2026 Parrot Cart (this C version)
+// (the license's text: src/LICENSE-o2snd)
 //
 // o2snd.h -- the Intel 8244's sound, as samples for the console's DAC.
 //
@@ -13,8 +15,9 @@
 #pragma once
 #include <stdint.h>
 
-// start, at the CPU's cycle t
-void o2snd_init(uint64_t t);
+// start, at the CPU's cycle t, with a TV line line_q quarter cycles long
+// (o2_line_q4(): 91 for most games)
+void o2snd_init(uint64_t t, int line_q);
 // a write to register reg ($A7-$AA) at cycle t (in the order they come)
 void o2snd_write(uint64_t t, int reg, int value);
 // n samples for the time from the last call (or the start) to cycle t

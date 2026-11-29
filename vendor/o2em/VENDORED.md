@@ -24,11 +24,11 @@ the Parrot Cart.
 
 | File | Change |
 |---|---|
-| `o2em_cart.h` | New, made from pico-pacPlus's `o2em_pico.h`: the Allegro stand-ins and key numbers, without the pico-sdk; the core's `printf` goes nowhere and its `rand()` is a small generator of the plugin's; the plugin's hooks (`o2em_clock`, `o2em_stop`, `o2em_sound_write`); the picture packed at 4 bits a pixel |
+| `o2em_cart.h` | New, made from pico-pacPlus's `o2em_pico.h`: the Allegro stand-ins and key numbers, without the pico-sdk; the core's `printf` goes nowhere and its `rand()` is a small generator of the plugin's; the plugin's hooks (`o2em_clock`, `o2em_stop`, `o2em_sound_write`, `o2em_fps`); the picture packed at 4 bits a pixel |
 | `cpu.c` | `cpu_exec()` counts `o2em_clock` and also returns once it reaches `o2em_stop`, so the plugin runs the machine a list's time at a time |
-| `vdc.c` | The picture and collision buffers are static memory, not the heap. With `O2EM_CART_PACK_VSCREEN` the picture is 4 bits a pixel (as pico-pacPlus's RP2040 build has it) and the collision buffer stays whole (as its RP2350 build has it) |
+| `vdc.c` | The picture and collision buffers are static memory, not the heap. With `O2EM_CART_PACK_VSCREEN` the picture is 4 bits a pixel (as pico-pacPlus's RP2040 build has it) and the collision buffer stays whole (as its RP2350 build has it), and `mputvid()` draws a run at a time: two pixels a byte, and the run's collisions into `coltab` once (the same result) |
 | `roms.c` | `load_cart_from_memory()` knows Musician and 4 in 1 Row by their CRC, as O2EM's `load_cart()` does (the pico build never set it, so they showed nothing), and their data ROM is the whole 4K file, as in MAME |
-| `vmachine.c` | The data ROM is 4K and its reads stay in it; writes to the sound registers ($A7-$AA) go to the plugin's sound too |
+| `vmachine.c` | The data ROM is 4K and its reads stay in it; writes to the sound registers ($A7-$AA) go to the plugin's sound too; `o2em_fps()` says the frame rate the game was set to (60, or 50 for a European game), so the plugin runs each game as fast as O2EM does |
 | `crc32.c` | `crc32_file()` left out (it read FatFs files) |
 | `audio.c`, `keyboard.c`, `voice.c`, `vpp.c`, `vdc.h`, `vmachine.h` | Include `o2em_cart.h` in place of `o2em_pico.h` |
 

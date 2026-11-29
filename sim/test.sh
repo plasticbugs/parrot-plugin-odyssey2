@@ -115,19 +115,43 @@ tree() {
 # Each run fails on any rule the models see (test/host/host.c). With expect,
 # add what your plugin's log must show, as grep -E patterns:
 # its note ('note "Saved"'), PSG bytes ('psg 9F'), MIDI ('midi 90 3C').
+# The Odyssey 2's core and the kit's parts it uses, as CMakeLists.txt builds them
+o2() {
+    name=$1; shift
+    run "$name" "$kit/src" --vendor '../vendor/o2em/*.c' --include ../vendor/o2em --define __O2EM_PICO__ \
+        --define PICO_RP2350=1 --src '../lib/arcade/arc*.c' --src ../lib/scalen/scalen.c "$@"
+}
+# Started from Apps, with no game: it says to pick one
 if wanted odyssey2; then
-    run odyssey2 "$kit/src" --ms 3000 --script "500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy= 2400:joy2=left+fire 2600:joy2= 2700:key2=3 2900:key2="
-    expect 'back to the menu'
+    o2 odyssey2 --ms 2000
+    expect 'note "Odyssey 2: no game"' 'back to the menu'
 fi
-if wanted odyssey2-usb; then
-    run odyssey2-usb "$kit/src" --ms 4000 --script "2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 2600:keydown=0B 2650:keyup=0B 2700:mods=02 2750:keydown=1E 2800:keyup=1E 2850:mods=0 2900:keydown=0C 2950:keyup=0C 3000:keydown=2A 3050:keyup=2A 3800:snap=usb"
-    expect 'usb: the port is a host' 'back to the menu'
-fi
-if wanted odyssey2-open; then
+# A game and no BIOS on the card; a game too big
+if wanted odyssey2-nobios; then
     tree "$out/card"
-    run odyssey2-open-folder "$kit/src" --card "$out/card" --open "/A first file.txt" --ms 2500
-    expect 'back to the menu'
-    same_as odyssey2-open picture
+    mkdir -p "$out/card/ODYSSEY2"
+    head -c 2048 /dev/zero > "$out/card/ODYSSEY2/Blank.bin"
+    head -c 20480 /dev/zero > "$out/card/ODYSSEY2/Too big.bin"
+    o2 odyssey2-nobios-folder --card "$out/card" --open /ODYSSEY2/Blank.bin --ms 2500
+    expect 'note "Odyssey 2: no BIOS in /ODYSSEY2"' 'back to the menu'
+    same_as odyssey2-nobios picture
+    o2 odyssey2-big-folder --card "$out/card" --open "/ODYSSEY2/Too big.bin" --ms 2500
+    expect 'note "Odyssey 2: game too big"' 'back to the menu'
+    same_as odyssey2-big picture
+fi
+# The BIOS and a game of your own (never in the repository), as test/run.sh's odyssey2-game:
+#   O2_BIOS=~/o2/o2rom.bin O2_GAME=~/o2/Munchkin.bin sim/test.sh odyssey2-game
+if wanted odyssey2-game; then
+    if [ -f "${O2_BIOS:-}" ] && [ -f "${O2_GAME:-}" ]; then
+        tree "$out/card"
+        mkdir -p "$out/card/ODYSSEY2"
+        cp "$O2_BIOS" "$out/card/ODYSSEY2/bios.rom"
+        cp "$O2_GAME" "$out/card/ODYSSEY2/Game.bin"
+        o2 odyssey2-game-folder --card "$out/card" --open /ODYSSEY2/Game.bin --ms 4000 --script "2000:key=1 2200:key= 3000:joy=left+fire 3500:joy="
+        expect 'note "O2 [0-9A-F]{8} (59|60)/s 0 late"' 'back to the menu'
+    else
+        echo "odyssey2-game: skipped (O2_BIOS and O2_GAME name your BIOS and a game)"
+    fi
 fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)

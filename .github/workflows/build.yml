@@ -37,7 +37,7 @@ jobs:
       - name: Run them on the console's model
         run: |
           # (the card examples need macOS's hdiutil, and MAME a BIOS: not here)
-          NO_MAME=1 test/run.sh odyssey2 odyssey2-usb
+          NO_MAME=1 test/run.sh odyssey2
 
       - name: lib/'s smoke tests (the MAME cores and helpers)
         run: lib/test.sh
@@ -86,7 +86,7 @@ jobs:
 
       - name: The models alone, for the simulator's pictures to match
         if: runner.os != 'Windows'
-        run: NO_MAME=1 test/run.sh odyssey2 odyssey2-usb
+        run: NO_MAME=1 test/run.sh odyssey2
 
       - name: The simulator, headless
         run: |

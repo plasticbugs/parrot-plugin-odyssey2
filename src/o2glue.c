@@ -165,7 +165,7 @@ o2_load_t o2_start(const uint8_t *bios, const uint8_t *cart, uint32_t size) {
     init_system();
     o2em_clock = 0;
     o2em_stop = 0;
-    o2snd_init(0);
+    o2snd_init(0, o2_line_q4());
     return O2_OK;
 }
 
@@ -185,3 +185,8 @@ void o2_run_to(uint64_t t) {
 }
 
 uint64_t o2_now(void) { return o2em_clock; }
+uint32_t o2_hz(void) { return (uint32_t)evblclk * (uint32_t)o2em_fps(); }
+int o2_line_q4(void) {
+    const int lines = o2em_fps() == 50 ? 312 : 262;
+    return (4 * evblclk + lines / 2) / lines;
+}

@@ -69,13 +69,18 @@ static void send(size_t n) {
     cvf_task(time_us_32());
 }
 
-// a message in the middle of a black screen, sent until the console goes
-// back to the menu
+// a message on a black screen, with the controls under it, sent until the
+// console goes back to the menu
 static void __attribute__((noreturn)) stop(const char *l1, const char *l2, const char *note) {
     const char *text[24] = {0};
-    text[9] = "ODYSSEY 2";
-    text[11] = l1;
-    text[12] = l2;
+    text[4] = "ODYSSEY 2";
+    text[7] = l1;
+    text[8] = l2;
+    text[13] = "STICK AND FIRE  JOYSTICK ";
+    text[14] = "KEYPAD 0-9      KEYS 0-9 ";
+    text[15] = "KEYPAD #        ENTER    ";
+    text[16] = "KEYPAD *        KEYBOARD ";
+    text[17] = "CONTROLLER 2    STICK 2  ";
     for (int row = 0; row < 24; row++)
         for (int r = 0; r < 8; r++) {
             uint8_t line[ARC_W];
@@ -86,7 +91,7 @@ static void __attribute__((noreturn)) stop(const char *l1, const char *l2, const
                 for (int i = 0; i < n; i++) {
                     const int c = s[i] >= 32 && s[i] < 96 ? s[i] : '?';
                     for (int x = 0; x < 8; x++)
-                        if (font8[c - 32][r] >> (7 - x) & 1) line[(col0 + i) * 8 + x] = row == 9 ? 11 : 15;
+                        if (font8[c - 32][r] >> (7 - x) & 1) line[(col0 + i) * 8 + x] = row == 4 ? 11 : row > 12 ? 14 : 15;
                 }
             }
             for (int cx = 0; cx < 32; cx++) arc_screen_span(&screen, (unsigned)(row * 256 + cx * 8 + r), line + cx * 8);
@@ -100,10 +105,11 @@ static void __attribute__((noreturn)) stop(const char *l1, const char *l2, const
 }
 
 // ---- the machine's frames --------------------------------------------------------------
-// each frame, as the core finishes it, into the slot for the list it belongs to
-// Each frame as the core finishes it. Of two in one list's time (one list
-// in about 70) the second is shown, a frame early; arc_run still counts the
-// list's own (arcrun.h).
+// Each frame as the core finishes it. A game runs at 60 frames a second
+// and the console's lists at 59.92, so about every 12 seconds two frames
+// end in one list's time: the second is shown, and arc_run still counts the
+// list's own (arcrun.h). A European game's 50 leave one list in 6 without
+// a new picture.
 void o2_frame(const uint8_t *pens) {
     arc_run_vblank(&run, o2_now());
     o2pic_keep(pens);
@@ -298,8 +304,8 @@ int main(void) {
     start();
     o2pic_init(mem.pic);                // (the card is done with: its RAM is the picture's now)
 
-    arc_run_start(&run, o2_now(), ARC_CYCLES_Q16(O2_CPU_HZ), LEAD, 4);
-    o2snd_init(o2_now());
+    arc_run_start(&run, o2_now(), ARC_CYCLES_Q16(o2_hz()), LEAD, 4);
+    o2snd_init(o2_now(), o2_line_q4());
     arc_late_start(&late, cvf_frames(), cvf_waiting());
     uint32_t pics = 0, t_note = time_us_32();
     for (;;) {
