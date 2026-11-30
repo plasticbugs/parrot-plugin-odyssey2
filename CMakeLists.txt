@@ -49,6 +49,6 @@ cvcart_features(odyssey_2 PADS KEYBOARD CARD)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(odyssey_2 ID parrotcart.odyssey2 NAME "Odyssey 2" VERSION 0.1.0 BY "Parrot Cart"
+cvcart_plugin(odyssey_2 ID parrotcart.odyssey2 NAME "Odyssey 2" VERSION 0.1.1 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE ODYSSEY2.CVP
               HOME /ODYSSEY2 OPENS .bin FILE_ICON src/file_icon.txt)

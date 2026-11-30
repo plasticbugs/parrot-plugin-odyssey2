@@ -44,9 +44,10 @@ static arc_screen_t screen;
 static arc_dac_t dac;
 static arc_run_t run;
 static arc_late_t late;
-// the list being made; at the start, the BIOS's and the game's room
-static uint8_t list[CVF_LIST_MAX];
-_Static_assert(CVF_LIST_MAX >= O2_ROM_MAX, "the game is read into the list's room");
+// the list being made (CVF_LIST_MAX at most); at the start, the BIOS's and
+// the game's room, so it is the bigger of the two
+static uint8_t list[O2_ROM_MAX > CVF_LIST_MAX ? O2_ROM_MAX : CVF_LIST_MAX];
+_Static_assert(sizeof list >= O2_ROM_MAX && sizeof list >= CVF_LIST_MAX, "the game is read into the list's room");
 // the card's file system at the start, the picture after (o2pic.h)
 static union {
     fs_t fs;
