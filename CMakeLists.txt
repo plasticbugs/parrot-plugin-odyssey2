@@ -47,8 +47,16 @@ target_compile_definitions(odyssey_2 PRIVATE __O2EM_PICO__ PICO_RP2350=1)
 # To add one later, add its word here and its code to src/main.c.
 cvcart_features(odyssey_2 PADS KEYBOARD CARD)
 
+# The USB host (core 0 only) built for size: at the plugin's -O3 it no longer
+# fits the RAM the Odyssey 2's buffers leave. The pads' 1 ms polling doesn't need
+# the speed.
+file(GLOB_RECURSE O2_USB_SOURCES ${PARROTCART_SDK}/sdk/tinyusb/src/*.c)
+set_source_files_properties(${O2_USB_SOURCES} ${PARROTCART_SDK}/sdk/cvpad.c ${PARROTCART_SDK}/sdk/hidpad.c
+                            ${PARROTCART_SDK}/sdk/swpro.c ${PARROTCART_SDK}/sdk/xinput.c
+                            PROPERTIES COMPILE_OPTIONS "-Os")
+
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(odyssey_2 ID parrotcart.odyssey2 NAME "Odyssey 2" VERSION 0.1.1 BY "Parrot Cart"
+cvcart_plugin(odyssey_2 ID parrotcart.odyssey2 NAME "Odyssey 2" VERSION 0.1.2 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE ODYSSEY2.CVP
               HOME /ODYSSEY2 OPENS .bin FILE_ICON src/file_icon.txt)
