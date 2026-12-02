@@ -37,6 +37,8 @@ Plays Magnavox Odyssey 2 and Philips Videopac games on the ColecoVision.
 
 Source: <https://github.com/plasticbugs/parrot-plugin-odyssey2>
 
+Odyssey 2 and Videopac are trademarks of their owners. This plugin isn't made or approved by them.
+
 ## License
 
 The plugin's own code is MIT (`LICENSE`). O2EM's core in `vendor/o2em` keeps the Clarified Artistic License (`vendor/o2em/LICENSE.TXT`), and `src/o2snd.c` is BSD 3-Clause, as MAME is. `THIRD-PARTY.md` lists every part that came from another project.
