@@ -248,8 +248,8 @@ o2() {
     run "$name" "$kit/src" --vendor '../vendor/o2em/*.c' --include ../vendor/o2em --define __O2EM_PICO__ \
         --define PICO_RP2350=1 --src '../lib/arcade/arc*.c' --src ../lib/scalen/scalen.c "$@"
 }
-# a card with an /ODYSSEY2 folder: o2card NAME, then files into $out/tree-NAME/ODYSSEY2, then o2card_make NAME
-o2card() { rm -rf "$out/tree-$1" "$out/card-$1.cdr"; mkdir -p "$out/tree-$1/ODYSSEY2" "$out/tree-$1/PLUGINS"; }
+# a card with an /Odyssey2 folder: o2card NAME, then files into $out/tree-NAME/Odyssey2, then o2card_make NAME
+o2card() { rm -rf "$out/tree-$1" "$out/card-$1.cdr"; mkdir -p "$out/tree-$1/Odyssey2" "$out/tree-$1/PLUGINS"; }
 o2card_make() { "$kit/tools/mkcard.sh" "$out/tree-$1" "$out/card-$1.cdr" fat32 mbr >/dev/null; }
 
 # Started from Apps, with no game: it says to pick one
@@ -259,41 +259,55 @@ fi
 # A game and no BIOS on the card; a game too big
 if wanted odyssey2-nobios; then
     o2card nobios
-    head -c 2048 /dev/zero > "$out/tree-nobios/ODYSSEY2/Blank.bin"
-    head -c 20480 /dev/zero > "$out/tree-nobios/ODYSSEY2/Too big.bin"
+    head -c 2048 /dev/zero > "$out/tree-nobios/Odyssey2/Blank.bin"
+    head -c 20480 /dev/zero > "$out/tree-nobios/Odyssey2/Too big.bin"
     o2card_make nobios
-    PC_CARD=$out/card-nobios.cdr PC_OPEN=/ODYSSEY2/Blank.bin PC_END=2500 \
-        o2 odyssey2-nobios 'note "Odyssey 2: no BIOS in /ODYSSEY2"' 'back to the menu'
-    PC_CARD=$out/card-nobios.cdr PC_OPEN="/ODYSSEY2/Too big.bin" PC_END=2500 \
+    PC_CARD=$out/card-nobios.cdr PC_OPEN=/Odyssey2/Blank.bin PC_END=2500 \
+        o2 odyssey2-nobios 'note "Odyssey 2: no BIOS in /BIOS"' 'back to the menu'
+    PC_CARD=$out/card-nobios.cdr PC_OPEN="/Odyssey2/Too big.bin" PC_END=2500 \
         o2 odyssey2-big 'note "Odyssey 2: game too big"' 'back to the menu'
 fi
 # The BIOS and a game of your own (they never go in the repository):
 #   O2_BIOS=~/o2/o2rom.bin O2_GAME="$HOME/o2/K.C. Munchkin! (NA).bin" test/run.sh odyssey2-game
 # The game runs at 60 pictures a second with no late lists (on the Mac),
 # through its keys, the joysticks, the on-screen keyboard and a USB
-# keyboard; the BIOS is found by its CRC under another name, and in a zip
-# in /ODYSSEY2.
+# keyboard; the BIOS is found by its CRC under another name, in a zip in
+# /Odyssey2, in /BIOS (the game in a folder below /Odyssey2), and in the
+# folder's old name, /ODYSSEY2.
 if wanted odyssey2-game; then
     if [ -f "${O2_BIOS:-}" ] && [ -f "${O2_GAME:-}" ]; then
         o2card game
-        cp "$O2_BIOS" "$out/tree-game/ODYSSEY2/bios.rom"
-        cp "$O2_GAME" "$out/tree-game/ODYSSEY2/Game.bin"
-        head -c 3000 /dev/zero > "$out/tree-game/ODYSSEY2/Odd size.bin"
+        cp "$O2_BIOS" "$out/tree-game/Odyssey2/bios.rom"
+        cp "$O2_GAME" "$out/tree-game/Odyssey2/Game.bin"
+        head -c 3000 /dev/zero > "$out/tree-game/Odyssey2/Odd size.bin"
         o2card_make game
-        PC_CARD=$out/card-game.cdr PC_OPEN=/ODYSSEY2/Game.bin PC_END=9000 \
+        PC_CARD=$out/card-game.cdr PC_OPEN=/Odyssey2/Game.bin PC_END=9000 \
             PC_SCRIPT="1500:snap=title 2000:key=1 2200:key= 2400:key=# 2600:key= 3000:joy=left+fire 3400:joy=right 3800:joy= 4000:joy2=up+fire 4400:joy2= 5000:key=* 5300:key= 5500:joy=right 5700:joy= 5800:joy=fire 6000:joy= 6200:snap=keyboard 6400:key=* 6600:key= 7000:keydown=1E 7100:keyup=1E 7200:keydown=28 7300:keyup=28 8500:snap=play" \
             o2 odyssey2-game 'note "O2 [0-9A-F]{8} [0-9]+/s 0 late"' 'usb: the port is a host' 'back to the menu'
-        PC_CARD=$out/card-game.cdr PC_OPEN=/ODYSSEY2/bios.rom PC_END=2500 \
+        PC_CARD=$out/card-game.cdr PC_OPEN=/Odyssey2/bios.rom PC_END=2500 \
             o2 odyssey2-isbios 'note "Odyssey 2: that.s the BIOS"' 'back to the menu'
-        PC_CARD=$out/card-game.cdr PC_OPEN="/ODYSSEY2/Odd size.bin" PC_END=2500 \
+        PC_CARD=$out/card-game.cdr PC_OPEN="/Odyssey2/Odd size.bin" PC_END=2500 \
             o2 odyssey2-notgame 'note "Odyssey 2: not a game"' 'back to the menu'
         o2card zip
-        cp "$O2_GAME" "$out/tree-zip/ODYSSEY2/Game.bin"
+        cp "$O2_GAME" "$out/tree-zip/Odyssey2/Game.bin"
         python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED); z.write(sys.argv[1], "o2rom.bin"); z.close()' \
-            "$O2_BIOS" "$out/tree-zip/ODYSSEY2/odyssey2.zip"
+            "$O2_BIOS" "$out/tree-zip/Odyssey2/odyssey2.zip"
         o2card_make zip
-        PC_CARD=$out/card-zip.cdr PC_OPEN=/ODYSSEY2/Game.bin PC_END=3000 \
+        PC_CARD=$out/card-zip.cdr PC_OPEN=/Odyssey2/Game.bin PC_END=3000 \
             o2 odyssey2-zip 'note "O2 [0-9A-F]{8} [0-9]+/s 0 late"' 'back to the menu'
+        o2card bios
+        mkdir -p "$out/tree-bios/BIOS" "$out/tree-bios/Odyssey2/Some games"
+        cp "$O2_BIOS" "$out/tree-bios/BIOS/o2rom.bin"
+        cp "$O2_GAME" "$out/tree-bios/Odyssey2/Some games/A game.bin"
+        o2card_make bios
+        PC_CARD=$out/card-bios.cdr PC_OPEN="/Odyssey2/Some games/A game.bin" PC_END=3000 \
+            o2 odyssey2-bios 'note "O2 [0-9A-F]{8} [0-9]+/s 0 late"' 'back to the menu'
+        rm -rf "$out/tree-old" "$out/card-old.cdr"; mkdir -p "$out/tree-old/ODYSSEY2"
+        cp "$O2_BIOS" "$out/tree-old/ODYSSEY2/o2rom.bin"
+        cp "$O2_GAME" "$out/tree-old/ODYSSEY2/Game.bin"
+        o2card_make old
+        PC_CARD=$out/card-old.cdr PC_OPEN=/ODYSSEY2/Game.bin PC_END=3000 \
+            o2 odyssey2-old 'note "O2 [0-9A-F]{8} [0-9]+/s 0 late"' 'back to the menu'
     else
         echo "odyssey2-game: skipped (O2_BIOS and O2_GAME name your BIOS and a game)"
     fi

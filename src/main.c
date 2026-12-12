@@ -9,9 +9,10 @@
 // lists that run back to back.
 //
 // The game is the file the menu opened it with (a .bin). The BIOS,
-// o2rom.bin (1K, CRC 8016A315, or the C52's), is found in /ODYSSEY2 by its
-// size and CRC, whatever its name, or in /ODYSSEY2.ZIP (MAME's
-// odyssey2.zip).
+// o2rom.bin (1K, CRC 8016A315, or the C52's), is found by its size and
+// CRC, whatever its name: in /BIOS first, then in /Odyssey2 (or /ODYSSEY2:
+// names match in any case), or in /ODYSSEY2.ZIP (MAME's odyssey2.zip). A
+// zip in either folder counts too.
 //
 //   note "O2 7108E058 60/s 0 late"   the game's CRC, pictures a second,
 //                                    lists the console ran again
@@ -39,6 +40,7 @@
 #include "o2snd.h"
 
 #define LEAD 40                         // the sound's distance behind the machine, in its cycles
+#define HOME "/Odyssey2"                // CMakeLists.txt's HOME
 
 static arc_screen_t screen;
 static arc_dac_t dac;
@@ -268,15 +270,16 @@ static void start(void) {
     }
     if (file.size > O2_ROM_MAX) stop("THIS GAME IS TOO BIG", "(16K AT MOST)", "Odyssey 2: game too big");
 
-    // the BIOS, through the list's room as scratch, then the game into it
+    // the BIOS, through the list's room as scratch, then the game into it:
+    // /BIOS's, then HOME's (or MAME's zip); the O2's, then the C52's
     uint8_t *cart = list;
-    arc_rom_t rom = {"o2rom.bin", 1024, O2_BIOS_O2, bios};
-    uint32_t found = arc_roms_load(&fs, "/ODYSSEY2", "/ODYSSEY2.ZIP", &rom, 1, cart, O2_ROM_MAX, tick);
-    if (!found) {
-        rom = (arc_rom_t){"c52.bin", 1024, O2_BIOS_C52, bios};
-        found = arc_roms_load(&fs, "/ODYSSEY2", NULL, &rom, 1, cart, O2_ROM_MAX, tick);
-    }
-    if (!found) stop("PUT THE BIOS IN /ODYSSEY2", "O2ROM.BIN, 1K", "Odyssey 2: no BIOS in /ODYSSEY2");
+    static const char *const dirs[] = {"/BIOS", HOME};
+    const arc_rom_t roms[] = {{"o2rom.bin", 1024, O2_BIOS_O2, bios}, {"c52.bin", 1024, O2_BIOS_C52, bios}};
+    uint32_t found = 0;
+    for (int d = 0; d < 2 && !found; d++)
+        for (int k = 0; k < 2 && !found; k++)
+            found = arc_roms_load(&fs, dirs[d], d && !k ? "/ODYSSEY2.ZIP" : NULL, &roms[k], 1, cart, O2_ROM_MAX, tick);
+    if (!found) stop("PUT THE BIOS IN /BIOS", "O2ROM.BIN, 1K", "Odyssey 2: no BIOS in /BIOS");
 
     // the game: open again, as finding the BIOS opened other files (fs_t has
     // one open file, and fs_lba reads that one's)

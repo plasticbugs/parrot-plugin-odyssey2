@@ -59,4 +59,4 @@ set_source_files_properties(${O2_USB_SOURCES} ${PARROTCART_SDK}/sdk/cvpad.c ${PA
 # is the release's tag without its v.
 cvcart_plugin(odyssey_2 ID parrotcart.odyssey2 NAME "Odyssey 2" VERSION 0.1.2 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE ODYSSEY2.CVP
-              HOME /ODYSSEY2 OPENS .bin FILE_ICON src/file_icon.txt)
+              HOME /Odyssey2 OPENS .bin FILE_ICON src/file_icon.txt)

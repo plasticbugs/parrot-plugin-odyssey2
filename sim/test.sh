@@ -129,13 +129,13 @@ fi
 # A game and no BIOS on the card; a game too big
 if wanted odyssey2-nobios; then
     tree "$out/card"
-    mkdir -p "$out/card/ODYSSEY2"
-    head -c 2048 /dev/zero > "$out/card/ODYSSEY2/Blank.bin"
-    head -c 20480 /dev/zero > "$out/card/ODYSSEY2/Too big.bin"
-    o2 odyssey2-nobios-folder --card "$out/card" --open /ODYSSEY2/Blank.bin --ms 2500
-    expect 'note "Odyssey 2: no BIOS in /ODYSSEY2"' 'back to the menu'
+    mkdir -p "$out/card/Odyssey2"
+    head -c 2048 /dev/zero > "$out/card/Odyssey2/Blank.bin"
+    head -c 20480 /dev/zero > "$out/card/Odyssey2/Too big.bin"
+    o2 odyssey2-nobios-folder --card "$out/card" --open /Odyssey2/Blank.bin --ms 2500
+    expect 'note "Odyssey 2: no BIOS in /BIOS"' 'back to the menu'
     same_as odyssey2-nobios picture
-    o2 odyssey2-big-folder --card "$out/card" --open "/ODYSSEY2/Too big.bin" --ms 2500
+    o2 odyssey2-big-folder --card "$out/card" --open "/Odyssey2/Too big.bin" --ms 2500
     expect 'note "Odyssey 2: game too big"' 'back to the menu'
     same_as odyssey2-big picture
 fi
@@ -144,10 +144,10 @@ fi
 if wanted odyssey2-game; then
     if [ -f "${O2_BIOS:-}" ] && [ -f "${O2_GAME:-}" ]; then
         tree "$out/card"
-        mkdir -p "$out/card/ODYSSEY2"
-        cp "$O2_BIOS" "$out/card/ODYSSEY2/bios.rom"
-        cp "$O2_GAME" "$out/card/ODYSSEY2/Game.bin"
-        o2 odyssey2-game-folder --card "$out/card" --open /ODYSSEY2/Game.bin --ms 4000 --script "2000:key=1 2200:key= 3000:joy=left+fire 3500:joy="
+        mkdir -p "$out/card/Odyssey2"
+        cp "$O2_BIOS" "$out/card/Odyssey2/bios.rom"
+        cp "$O2_GAME" "$out/card/Odyssey2/Game.bin"
+        o2 odyssey2-game-folder --card "$out/card" --open /Odyssey2/Game.bin --ms 4000 --script "2000:key=1 2200:key= 3000:joy=left+fire 3500:joy="
         expect 'note "O2 [0-9A-F]{8} [0-9]+/s 0 late"' 'back to the menu'
     else
         echo "odyssey2-game: skipped (O2_BIOS and O2_GAME name your BIOS and a game)"
