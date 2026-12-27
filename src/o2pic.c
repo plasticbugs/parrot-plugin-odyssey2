@@ -46,7 +46,7 @@ static uint32_t hash(const uint8_t *p, int n, uint32_t h) {
     return h ^ h >> 15;
 }
 
-void o2pic_init(uint8_t *mem) {
+void o2pic_init(uint8_t *mem, o2spr_mem_t *spr) {
     pic = (uint8_t(*)[ARC_W / 2])mem;
     scalen_map(&rows, O2_H, ARC_H);
     for (int i = 0; i < 256; i++) pair_colour[i] = (uint8_t)(o2pic_colour[i & 15] | o2pic_colour[i >> 4] << 4);
@@ -54,6 +54,7 @@ void o2pic_init(uint8_t *mem) {
     for (int y = 0; y < ARC_H; y++) pic_hash[y] = hash(pic[y], ARC_W / 2, 1);
     shown_valid = made = false;
     over = NULL;
+    o2spr_init(spr, &rows);
 }
 
 // pen x of a packed line (0 past its ends, or with no line)
@@ -108,6 +109,7 @@ static void make_line(const uint8_t *src, uint8_t *o) {
 }
 
 void o2pic_keep(const uint8_t *pens) {
+    o2spr_frame();                      // (into pens, those the console doesn't show)
     // which of O2EM's lines changed since they were last made into the picture
     static bool changed[O2_H + 1];
     for (int y = 0; y < O2_H; y++) {
@@ -132,6 +134,7 @@ void o2pic_keep(const uint8_t *pens) {
         }
         pic_hash[r] = hash(pic[r], ARC_W / 2, 1);
     }
+    o2spr_look((const uint8_t(*)[ARC_W / 2])pic);
 }
 
 void o2pic_over(void (*line)(int y, uint8_t *out), uint32_t version, int y0, int y1) {
@@ -164,5 +167,6 @@ void o2pic_draw(arc_screen_t *s) {
         arc_screen_band(s, (unsigned)y >> 3);
     }
     shown_valid = true;
+    o2spr_draw(s, over ? over_y0 : 0, over ? over_y1 : 0);
     arc_screen_done(s);
 }

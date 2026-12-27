@@ -12,7 +12,8 @@
  *   O2 Voice emulation
  *
  *   Changed for the Parrot Cart (2026): includes o2em_cart.h in place of
- *   o2em_pico.h (and o2em_pico_callbacks.h, which it declares).
+ *   o2em_pico.h (and o2em_pico_callbacks.h, which it declares); voices[] is
+ *   one entry, as no samples are loaded (O2EM_CART_SPRITES).
  */
 
 
@@ -45,6 +46,9 @@ int load_voice_samples(char *path)
 	char name[MAXC];
 	SAMPLE *sp = NULL;
 
+#ifdef O2EM_CART_SPRITES
+	return O2EM_FAILURE;	/* Parrot Cart: no samples, and no room for them (voices[]) */
+#endif
 	if (path == NULL) {
 		printf("%s() ERROR path is NULL\n", __func__);
 		return O2EM_FAILURE;

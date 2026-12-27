@@ -20,6 +20,30 @@
  * of RAM, with the same pens (vdc.c) */
 #define O2EM_CART_PACK_VSCREEN 1
 
+/* The 8244's four sprites given to the plugin instead of drawn (vdc.c), and
+ * the characters it asks for: the picture is made without them, their
+ * collisions stay. The plugin has them at o2em_render_frame(), and sets
+ * o2em_sprite_count back to 0 there. */
+#define O2EM_CART_SPRITES 1
+#define O2EM_SPRITES_MAX 24
+typedef struct {
+	Byte n;			/* 0 (the front) to 3: a sprite; 4 on: a character */
+	Byte pen;		/* its colour */
+	Byte t;			/* a sprite's third register: 4 double size, 1 and 2 half a dot right */
+	Byte rows;		/* lines of dots */
+	Byte dots[10];		/* each line's 8, bit 0 the left one */
+	short x, y;		/* its top left in the picture's 320 x 240 */
+	short lo, hi;		/* the picture's lines it was drawn on: lo to hi - 1 */
+} o2em_sprite_t;
+extern o2em_sprite_t o2em_sprites[O2EM_SPRITES_MAX];
+extern int o2em_sprite_count;
+/* the characters given to the plugin too: bit n (4 to 15 the 12 single ones
+ * in the order they are drawn, 16 to 31 the quads' 16) */
+extern uint32_t o2em_char_mask;
+/* into the picture, over what's there, as O2EM draws it (but for dots past
+ * the picture's sides, which it has at the other side) */
+void o2em_sprite_draw(const o2em_sprite_t *s);
+
 /* Hot paths: the cart runs plugins from SRAM, so there's nothing to do. */
 #define O2EM_HOT_FUNC(name) name
 

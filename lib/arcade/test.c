@@ -2,7 +2,8 @@
 // the frame kernel's rules (as test/host/host.c checks them), the
 // picture's lists bringing a model of the console's video RAM to the
 // picture, the samples' spacing, the DAC's bytes, the ROMs from loose
-// files and zips, the run loop's VBLANK slots and the coin switch.
+// files and zips, the run loop's VBLANK slots and the coin switch, and
+// 16x16 sprites over the picture: sent, shown and healed.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,15 @@
 #include "arcade/arcroms.h"
 #include "arcade/arcrun.h"
 #include "arcade/arcscreen.h"
+
+// cvsd.h's cvsd_need(), which arc_roms_need() calls: on the cart it's the
+// SDK's cvneed.c, reading the menu's block in the cart's RAM. Here there's
+// no block, as from a menu before firmware 1.11.
+const char *cvsd_need(int k, fs_file_t *f) {
+    (void)k;
+    (void)f;
+    return NULL;
+}
 
 static int fails;
 #define CHECK(c, ...)                                   \
@@ -34,7 +44,7 @@ static uint32_t rnd(void) {
 }
 
 // ---- the console, as test/host/host.c models it ---------------------------------------
-static uint8_t vram[0x4000];
+static uint8_t vram[0x4000], vdp_regs[8];
 typedef struct {
     uint32_t kit;                       // by the header's costs, from the first command
     uint32_t real;                      // by MAME's (a sound byte 51)
@@ -69,6 +79,7 @@ static bool run_list(const uint8_t *s, size_t n, cost_t *c) {
             c->psg += s[i + 1];
             i += 2u + s[i + 1];
         } else if (op == 3 && vblank) {
+            if (s[i + 2] & 0x80) vdp_regs[s[i + 2] & 7] = s[i + 1];
             c->kit += 114;
             c->real += 114;
             i += 3;
@@ -235,6 +246,43 @@ static void test_screen(arc_dac_t *dac) {
     arc_screen_wanted(&scr, shown);
     CHECK(!memcmp(cpx, shown, sizeof px), "any colours: the console's picture isn't the one wanted");
     printf("lib/arcade: a picture in %d plain lists, the next in %d with samples\n", plain, pcm);
+
+    // runs given as the console's two bytes (arc_screen_span_bytes)
+    {
+        const unsigned a = 5 * 256 + 12 * 8 + 3;
+        const uint8_t vp = scr.vram_pat[a], vc = scr.vram_col[a];
+        // the same pixels the other way round: the console's bytes stay
+        arc_screen_span_bytes(&scr, a, (uint8_t)~vp, (uint8_t)(vc << 4 | vc >> 4));
+        arc_screen_band(&scr, a / 256);
+        CHECK(arc_screen_backlog(&scr) == 0 && scr.want_pat[a] == vp && scr.want_col[a] == vc,
+              "span bytes: the same pixels the other way round send %u bytes", (unsigned)arc_screen_backlog(&scr));
+        // other pixels: sent, and the console shows them
+        for (unsigned k = 0; k < 64; k++)
+            arc_screen_span_bytes(&scr, 2 * 256 + k * 3, (uint8_t)rnd(), (uint8_t)((1 + rnd() % 15) << 4 | (1 + rnd() % 15)));
+        arc_screen_band(&scr, 2);
+        CHECK(arc_screen_backlog(&scr) > 0, "span bytes: new runs send nothing");
+        lists_until_settled(false, NULL, 200);
+        console_picture(cpx);
+        arc_screen_wanted(&scr, shown);
+        CHECK(!memcmp(cpx, shown, sizeof px), "span bytes: the console's picture isn't the one wanted");
+        // a run still to go that comes back to the console's copy goes anyway
+        const uint8_t p2 = scr.vram_pat[a], c2 = scr.vram_col[a];
+        arc_screen_span_bytes(&scr, a, (uint8_t)~p2, c2 == 0x11 ? 0x22 : 0x11);
+        arc_screen_span_bytes(&scr, a, p2, c2);
+        arc_screen_band(&scr, a / 256);
+        CHECK(arc_screen_backlog(&scr) > 0, "span bytes: a run changed and changed back isn't sent again");
+        lists_until_settled(false, NULL, 200);
+        CHECK(arc_screen_backlog(&scr) == 0 && scr.vram_pat[a] == p2, "span bytes: the run changed back didn't settle");
+    }
+
+    // the console's tables unknown (the screen's copy lent as scratch): all of it goes again
+    memset(vram, 0x5A, sizeof vram);
+    arc_screen_unknown(&scr);
+    CHECK(arc_screen_backlog(&scr) == 2 * ARC_BYTES, "unknown: %u bytes to send, not all", (unsigned)arc_screen_backlog(&scr));
+    lists_until_settled(false, NULL, 400);
+    console_picture(cpx);
+    arc_screen_wanted(&scr, shown);
+    CHECK(!memcmp(cpx, shown, sizeof px), "unknown: the console's picture isn't the one wanted");
 
     CHECK(arc_nearest(0xFFFFFF, 0) == 15 && arc_nearest(0x000000, 0) == 1 && arc_nearest(0x808080, 0) == 14,
           "the nearest colours of white, black and grey");
@@ -472,6 +520,220 @@ static void test_run(void) {
     CHECK(!strcmp(seen, "######...######........."), "the coin: %s", seen);
 }
 
+// ---- runs left black, a picture healed, a picture in parts ------------------------------
+static void test_black(void) {
+    static arc_black_t bw;
+    memset(&bw, 0, sizeof bw);
+    CHECK(!arc_black_skip(&bw, 100, true), "a run's first black is drawn");
+    CHECK(arc_black_skip(&bw, 100, true), "black again: left as it is");
+    CHECK(!arc_black_skip(&bw, 100, false) && !arc_black_skip(&bw, 100, true), "not black, then black: both drawn");
+    arc_black_forget(&bw, 100);
+    CHECK(!arc_black_skip(&bw, 100, true), "forgotten: drawn");
+    arc_black_all(&bw);
+    CHECK(arc_black_skip(&bw, ARC_BYTES - 1, true) && arc_black_skip(&bw, 0, true), "all black");
+}
+
+static void test_heal(arc_dac_t *dac) {
+    static const uint8_t kernel[8] = {0x02, 0xE0, 0x06, 0xFF, 0x03, 0x36, 0x07, 0x01};
+    int16_t smp[ARC_PCM_N];
+    for (int k = 0; k < ARC_PCM_N; k++) smp[k] = (int16_t)(6000 * sinf((float)k * 0.21f));
+    memset(vram, 0x5A, sizeof vram);
+    memcpy(vdp_regs, kernel, 8);
+    arc_screen_init(&scr);
+    two_colour_picture(11);
+    arc_screen_canvas(&scr, px);
+    const arc_pcm_t *p = arc_dac_samples(dac, smp, ARC_PCM_N);
+    lists_until_settled(true, p, 400);
+    // what a byte read wrong can do: a green border, the patterns' table
+    // moved, sprites on, wrong names and table bytes
+    vdp_regs[7] = 0x02;
+    vdp_regs[4] = 0x00;
+    vram[0x1B00] = 0x40;
+    vram[0x1850] = 0x00;
+    vram[0x1A80] = 0x33;
+    vram[ARC_PATTERNS + 0x900] ^= 0xFF;
+    vram[ARC_COLOURS + 0xC40] = 0xF2;
+    arc_heal_t h;
+    arc_heal_init(&h);
+    int regs_at = -1, names_at = -1, tables_at = -1, worst_late = 0;
+    cost_t c;
+    for (int n = 1; n <= 400 && (tables_at < 0 || names_at < 0 || regs_at < 0); n++) {
+        // a busy picture in the first 60 lists, then still
+        if (n <= 60) {
+            two_colour_picture(11 + n);
+            arc_screen_canvas(&scr, px);
+        }
+        arc_heal_tables(&h, &scr, 32);
+        const size_t m = arc_screen_pcm_list(&scr, list, p);
+        const size_t len = arc_heal_list(&h, &scr, list, m);
+        if (!run_list(list, len, &c)) {
+            CHECK(0, "a healed list is malformed");
+            return;
+        }
+        CHECK(len <= m && len + 1 >= m, "a healed list's length %u from %u", (unsigned)len, (unsigned)m);
+        CHECK(c.real + ARC_KERNEL_T > ARC_FRAME_T && c.kit <= ARC_PCM_LIST_T + 160, "a healed list: %u cycles", (unsigned)c.kit);
+        CHECK(c.vb_vram == 0, "a healed list writes video RAM in its blank part");
+        for (int k = 0; k < ARC_PCM_N && k < c.nat; k++) {
+            const int late = (int)c.at[k] - (int)arc_pcm_at(k);
+            if (late > worst_late) worst_late = late;
+        }
+        if (regs_at < 0 && !memcmp(vdp_regs, kernel, 8)) regs_at = n;
+        if (names_at < 0) {
+            bool ok = vram[0x1B00] == 0xD0;
+            for (int i = 0; i < 768 && ok; i++) ok = vram[ARC_NAMES + i] == (uint8_t)i;
+            if (ok) names_at = n;
+        }
+        if (n > 60 && tables_at < 0) {
+            console_picture(cpx);
+            arc_screen_wanted(&scr, shown);
+            if (!memcmp(cpx, shown, sizeof cpx)) tables_at = n;
+        }
+    }
+    CHECK(regs_at > 0 && regs_at <= 8, "the registers right after %d lists", regs_at);
+    CHECK(names_at > 0 && names_at <= 150, "the names and $1B00 right after %d lists", names_at);
+    CHECK(tables_at > 0, "the tables never right");
+    CHECK(worst_late <= ARC_REG_T, "a sample %d cycles late", worst_late);
+    CHECK(h.healed > 0 && arc_heal_busy(&h, &scr) == false, "healed %u lists", (unsigned)h.healed);
+    printf("lib/arcade: healed: the registers in %d lists, the names and $1B00 in %d, the tables in %d; samples up to %d late\n",
+           regs_at, names_at, tables_at, worst_late);
+}
+
+// ---- sprites ----------------------------------------------------------------------------
+// the model's sprites over its picture, as the TMS9918 shows 16x16 ones
+// (R1 $E2): the attributes at $1B00 to the first $D0, the patterns at
+// $3800, the first 4 on a line, a lower number in front
+static void console_sprites(uint8_t *out) {
+    for (int y = 0; y < ARC_H; y++) {
+        int on = 0;
+        bool done[ARC_W] = {false};
+        for (int k = 0; k < 32; k++) {
+            const uint8_t *a = vram + 0x1B00 + 4 * k;
+            if (a[0] == 0xD0) break;
+            const int top = (a[0] > 0xE0 ? a[0] - 256 : a[0]) + 1;
+            if (y < top || y >= top + 16) continue;
+            if (++on > 4) break;
+            const uint8_t *pat = vram + 0x3800 + 32 * (a[2] >> 2 & 63);
+            const int r = y - top, x0 = a[1] - (a[3] & 0x80 ? 32 : 0);
+            for (int i = 0; i < 16; i++) {
+                const int x = x0 + i;
+                const bool on_px = (i < 8 ? pat[r] >> (7 - i) : pat[16 + r] >> (15 - i)) & 1;
+                if (x < 0 || x >= ARC_W || !on_px || done[x] || !(a[3] & 15)) continue;
+                done[x] = true;
+                out[y * ARC_W + x] = a[3] & 15;
+            }
+        }
+    }
+}
+
+static void test_sprites(arc_dac_t *dac) {
+    static const uint8_t kernel[8] = {0x02, 0xE0, 0x06, 0xFF, 0x03, 0x36, 0x07, 0x01};
+    static arc_sprites_t spr;
+    memset(vram, 0x5A, sizeof vram);
+    vram[0x1B00] = 0xD0;                // (the kernel's: no sprites)
+    memcpy(vdp_regs, kernel, 8);
+    arc_screen_init(&scr);
+    arc_screen_sprites(&scr, &spr);
+    two_colour_picture(5);
+    arc_screen_canvas(&scr, px);
+    lists_until_settled(false, NULL, 200);
+    CHECK(vdp_regs[1] == 0xE2, "16x16 sprites: R1 $%02x", vdp_regs[1]);
+    // 20 patterns; 14 sprites a picture, moving, 6 of them on lines 40-55
+    // (only 4 show there), through lists with samples and plain ones
+    static uint16_t pool[20][16];
+    for (int p = 0; p < 20; p++)
+        for (int r = 0; r < 16; r++) pool[p][r] = (uint16_t)rnd();
+    int16_t smp[ARC_PCM_N];
+    for (int k = 0; k < ARC_PCM_N; k++) smp[k] = (int16_t)(5000 * sinf((float)k * 0.17f));
+    const arc_pcm_t *p = arc_dac_samples(dac, smp, ARC_PCM_N);
+    arc_sprite_t sl[14];
+    int wrong = 0, behind = 0;
+    cost_t c;
+    for (int n = 0; n < 120; n++) {
+        if (n < 90) {
+            for (int i = 0; i < 14; i++) {
+                arc_sprite_t *a = &sl[i];
+                a->x = (int16_t)((i * 37 + n * (i + 1)) % 288 - 32);
+                a->y = (int16_t)(i < 6 ? 40 + i % 3 : (i * 23 + n * 3) % 200 - 8);
+                a->colour = (uint8_t)(2 + (i + n / 10) % 14);
+                memcpy(a->rows, pool[(i + n / 3) % 20], sizeof a->rows);
+            }
+            arc_sprites_set(&scr, sl, 14);
+        }
+        const bool pcm = n % 5 != 4;
+        const size_t len = pcm ? arc_screen_pcm_list(&scr, list, p) : arc_screen_plain_list(&scr, list, NULL, 0);
+        if (!run_list(list, len, &c)) {
+            CHECK(0, "a list with sprites is malformed");
+            return;
+        }
+        if (pcm) CHECK(c.vb == ARC_END_VB_T && !c.vb_vram, "a back-to-back list with sprites writes its blank part");
+        else CHECK(c.kit + ARC_START_T <= ARC_LIST_LIMIT, "a plain list with sprites: %u", (unsigned)(c.kit + ARC_START_T));
+        // what the console shows is what the screen thinks it shows
+        console_picture(cpx);
+        console_sprites(cpx);
+        arc_screen_shown(&scr, shown);
+        if (memcmp(cpx, shown, sizeof cpx)) wrong++;
+        if (n == 119) {
+            arc_screen_wanted(&scr, px);
+            behind = memcmp(cpx, px, sizeof px) != 0;
+        }
+    }
+    CHECK(!wrong, "sprites: the console's picture isn't the one the screen thinks it shows, %d lists", wrong);
+    CHECK(!behind, "sprites: still not the picture wanted 30 lists after the last change");
+    CHECK(vdp_regs[1] == 0xE2, "R1 $%02x after sprites", vdp_regs[1]);
+    // the heal: an attribute and a pattern a sprite shows read wrong, R1 as
+    // the kernel's; all put right by the heal alone, the picture still
+    const unsigned slot = vram[0x1B00 + 2] >> 2;
+    vram[0x1B01] ^= 0x40;
+    vram[0x3800 + 32 * slot + 5] ^= 0xFF;
+    vdp_regs[1] = 0xE0;
+    arc_heal_t h;
+    arc_heal_init(&h);
+    int fixed_at = -1;
+    for (int n = 1; n <= 600 && fixed_at < 0; n++) {
+        arc_heal_tables(&h, &scr, 32);
+        const size_t m = arc_screen_pcm_list(&scr, list, p);
+        const size_t len = arc_heal_list(&h, &scr, list, m);
+        if (!run_list(list, len, &c)) {
+            CHECK(0, "a healed list with sprites is malformed");
+            return;
+        }
+        console_picture(cpx);
+        console_sprites(cpx);
+        arc_screen_wanted(&scr, px);
+        if (!memcmp(cpx, px, sizeof px) && vdp_regs[1] == 0xE2) fixed_at = n;
+    }
+    CHECK(fixed_at > 0 && fixed_at <= 300, "sprites healed after %d lists", fixed_at);
+    printf("lib/arcade: sprites: 120 lists right, healed in %d lists\n", fixed_at);
+}
+
+static void test_parts(void) {
+    arc_parts_t pt;
+    arc_parts_start(&pt, 4, 10000, 3);
+    CHECK(arc_parts_idle(&pt) && !arc_parts_next(&pt, 0, 0), "no picture in hand");
+    arc_parts_begin(&pt);
+    // a list with 9 ms gone: a part (2 ms till timed) doesn't fit; three such lists, then one anyway
+    int drawn = 0;
+    for (int l = 0; l < 4; l++)
+        while (arc_parts_next(&pt, 0, 9000)) {
+            arc_parts_done(&pt, 9000 + 3000);
+            drawn++;
+            break;
+        }
+    CHECK(drawn == 1 && pt.us[0] == 3000 && pt.next == 1, "the stuck rule: %d parts, next %d", drawn, pt.next);
+    // a list from 0: parts of 3 ms while they fit in 10 (part 0's 3 ms known, the rest 2 till timed)
+    uint32_t now = 0;
+    bool last = false;
+    while (arc_parts_next(&pt, 0, now)) {
+        now += 3000;
+        last = arc_parts_done(&pt, now);
+    }
+    CHECK(pt.next == 4 && last && arc_parts_idle(&pt), "a list from 0: next %d", pt.next);
+    arc_run_t r;
+    arc_run_start(&r, 0, ARC_CYCLES_Q16(3000000), 2600, 4);
+    arc_run_wait(&r);
+    CHECK(r.since == 1, "arc_run_wait counts a list");
+}
+
 int main(void) {
     static arc_dac_t dac;
     test_lists();
@@ -479,6 +741,10 @@ int main(void) {
     test_screen(&dac);
     test_roms();
     test_run();
+    test_black();
+    test_heal(&dac);
+    test_sprites(&dac);
+    test_parts();
     if (fails) {
         printf("lib/arcade: %d FAILED\n", fails);
         return 1;

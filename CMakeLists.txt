@@ -17,7 +17,7 @@ set(BUILD_EPOCH 1795910400)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
-add_executable(odyssey_2 src/main.c src/o2glue.c src/o2osk.c src/o2pic.c src/o2snd.c)
+add_executable(odyssey_2 src/main.c src/o2glue.c src/o2osk.c src/o2pic.c src/o2snd.c src/o2spr.c)
 # lists that run back to back, so the sound's samples come at an even rate;
 # the console's controller 2 is read too (cvf_input2), for player 2
 parrotcart_frames(odyssey_2 CONTROLLER2 BACK_TO_BACK)
@@ -53,6 +53,6 @@ cvcart_features(odyssey_2 PADS KEYBOARD CARD)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(odyssey_2 ID parrotcart.odyssey2 NAME "Odyssey 2" VERSION 0.1.4 BY "Parrot Cart"
+cvcart_plugin(odyssey_2 ID parrotcart.odyssey2 NAME "Odyssey 2" VERSION 0.1.5 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE ODYSSEY2.CVP
               HOME /Odyssey2 OPENS .bin FILE_ICON src/file_icon.txt)

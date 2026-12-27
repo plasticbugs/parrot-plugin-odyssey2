@@ -5,7 +5,7 @@
 // the ColecoVision's keypad doesn't have. Five lines of keys over the
 // bottom of the picture: the stick moves, a fire button presses (the key
 // is held as long as the button is), and the controls the plugin adds:
-// RESET, the joysticks' setting, and DONE.
+// RESET, the joysticks' setting, the console's sprites on or off, and DONE.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -13,7 +13,7 @@
 #define OSK_H   40                      // its lines, at the screen's bottom
 #define OSK_Y   (192 - OSK_H)
 
-typedef enum { OSK_NONE, OSK_RESET, OSK_STICKS, OSK_DONE } osk_action_t;
+typedef enum { OSK_NONE, OSK_RESET, OSK_STICKS, OSK_SPRITES, OSK_DONE } osk_action_t;
 
 void osk_open(void);
 void osk_close(void);
@@ -24,6 +24,8 @@ bool osk_is_open(void);
 osk_action_t osk_step(uint8_t held, uint8_t down[6]);
 // the joysticks' setting's words, for its key
 void osk_sticks_label(const char *s);
+// the sprites' setting, for its key
+void osk_sprites(bool on);
 // its picture: line y (0 to OSK_H - 1), 256 TMS9918 colours, and a number
 // that changes when the picture does
 void osk_line(int y, uint8_t *out);

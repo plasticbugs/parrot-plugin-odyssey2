@@ -47,9 +47,11 @@ static arc_dac_t dac;
 static arc_run_t run;
 static arc_late_t late;
 // the list being made (CVF_LIST_MAX at most); at the start, the BIOS's and
-// the game's room, so it is the bigger of the two
-static uint8_t list[O2_ROM_MAX > CVF_LIST_MAX ? O2_ROM_MAX : CVF_LIST_MAX];
-_Static_assert(sizeof list >= O2_ROM_MAX && sizeof list >= CVF_LIST_MAX, "the game is read into the list's room");
+// the game's room, which is bigger
+static uint8_t list[O2_ROM_MAX] __attribute__((aligned(8)));
+// (and after the start, past the list's end, the console's sprites')
+#define SPRITES ((o2spr_mem_t *)(void *)(list + CVF_LIST_MAX))
+_Static_assert(sizeof list >= CVF_LIST_MAX + sizeof(o2spr_mem_t) && CVF_LIST_MAX % 8 == 0, "the list's room and the sprites'");
 // the card's file system at the start, the picture after (o2pic.h)
 static union {
     fs_t fs;
@@ -126,7 +128,7 @@ static cvin_t in;
 enum { STICKS_BOTH, STICKS_1L, STICKS_1R };
 static int sticks = STICKS_BOTH;
 static bool sticks_chosen;
-static const char *const sticks_label[] = {"STICKS: BOTH", "STICKS: 1L 2R", "STICKS: 1R 2L"};
+static const char *const sticks_label[] = {"STICKS BOTH", "STICKS 1L 2R", "STICKS 1R 2L"};
 static bool star_clean, star_was;       // * goes down and up with no fire button: the keyboard
 static bool start_clean, start_was;     // the same for USB pad 1's +
 
@@ -241,6 +243,10 @@ static void controls(void) {
             sticks_chosen = true;
             osk_sticks_label(sticks_label[sticks]);
             break;
+        case OSK_SPRITES:               // (to compare, or if a game looks better without)
+            o2spr_on(!o2spr_is_on());
+            osk_sprites(o2spr_is_on());
+            break;
         default: break;
         }
         p1 = 0;                         // the stick is the keyboard's while it's up
@@ -306,7 +312,8 @@ int main(void) {
     memset(kb_usage_key, -1, sizeof kb_usage_key);
     cvusb_start();
     start();
-    o2pic_init(mem.pic);                // (the card is done with: its RAM is the picture's now)
+    o2pic_init(mem.pic, SPRITES);       // (the card is done with: its RAM is the picture's now)
+    arc_screen_sprites(&screen, &SPRITES->tables);
 
     arc_run_start(&run, o2_now(), ARC_CYCLES_Q16(o2_hz()), LEAD, 4);
     o2snd_init(o2_now(), o2_line_q4());
@@ -316,7 +323,7 @@ int main(void) {
         cvusb_task();
         controls();
         o2_run_to(arc_run_next(&run));
-        if (arc_run_picture(&run, screen.dirty) >= 0) o2pic_draw(&screen);
+        if (arc_run_picture(&run, screen.dirty || SPRITES->tables.pending) >= 0) o2pic_draw(&screen);
         int16_t s[ARC_PCM_N];
         o2snd_render(run.target - LEAD, s, ARC_PCM_N);
         send(arc_screen_pcm_list(&screen, list, arc_dac_samples(&dac, s, ARC_PCM_N)));

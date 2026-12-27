@@ -14,22 +14,28 @@
 // At each of the machine's frames, o2pic_keep() makes the console's
 // picture of it, and o2pic_draw() puts the last one made on the screen:
 // only the lines that changed since the last (a hash of each is kept).
+// The sprites aren't in O2EM's picture (o2em_cart.h): o2spr.c gives them to
+// the console, and draws those it can't show into the picture first.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
 #include "arcade/arcscreen.h"
+#include "o2spr.h"
 
 #define O2PIC_MEM (ARC_W / 2 * ARC_H)   // the RAM it needs: 256 x 192 colours, two to a byte
 
 // mem: O2PIC_MEM bytes, its own from now on (main.c lends it what the card
 // used at the start)
-void o2pic_init(uint8_t *mem);
+// spr: the room for the sprites the console shows itself (o2spr.h), or NULL:
+// all of them in the picture
+void o2pic_init(uint8_t *mem, o2spr_mem_t *spr);
 // the TMS9918 colour for each of O2EM's pens
 extern uint8_t o2pic_colour[16];
 // a frame of O2EM's pens, 320 x 240 packed two to a byte (the left one low)
 void o2pic_keep(const uint8_t *pens);
 // the picture onto the screen (arc_screen_span for each line that changed), then arc_screen_done
+// and the sprites (arc_sprites_set, if the screen has them)
 void o2pic_draw(arc_screen_t *s);
 
 // Something drawn over the picture (the on-screen keyboard): lines y0 to

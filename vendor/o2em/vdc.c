@@ -15,8 +15,11 @@
  *   static memory, not the heap; the picture can be packed at 4 bits a pixel
  *   with the collision buffer kept whole (O2EM_CART_PACK_VSCREEN), and then
  *   mputvid() draws a run at a time and draw_grid() finds a bar's lines in
- *   the clip window without trying each; includes o2em_cart.h in place of
- *   o2em_pico.h.
+ *   the clip window without trying each; with O2EM_CART_SPRITES the four
+ *   sprites, and the characters in o2em_char_mask, are recorded for the
+ *   plugin instead of drawn, with their collisions as before
+ *   (o2em_sprite_draw() puts one into the picture); includes o2em_cart.h in
+ *   place of o2em_pico.h.
  */
 /*
  * memory map
@@ -30,6 +33,7 @@
  *
  * */
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -186,8 +190,8 @@ const unsigned short *palette_lut = palette_o2;
 int show_fps = 0;
 #endif
 
-static void draw_char(Byte ypos, Byte xpos, Byte chr, Byte col);
-static void draw_quad(Byte ypos, Byte xpos, Byte cp0l, Byte cp0h, Byte cp1l, Byte cp1h, Byte cp2l, Byte cp2h, Byte cp3l, Byte cp3h);
+static void draw_char(int n4, Byte ypos, Byte xpos, Byte chr, Byte col);
+static void draw_quad(int n4, Byte ypos, Byte xpos, Byte cp0l, Byte cp0h, Byte cp1l, Byte cp1h, Byte cp2l, Byte cp2h, Byte cp3l, Byte cp3h);
 static void draw_grid();
 void mputvid(unsigned int ad, unsigned int len, Byte d, Byte c);
 
@@ -381,13 +385,42 @@ void clearscr()
  * c is COL_HGRID(0x20 or COL_CHAR(0x80) or 8
  * */
 #if defined(__O2EM_PICO__) && O2EM_PACK_VSCREEN && !O2EM_PACK_COL
+/* the collisions of a run: a byte at a time to a word's edge, then a word */
+static void __attribute__((noinline)) collide_run(unsigned int ad, unsigned int n, Byte c)
+{
+	Byte *cp = col + ad, acc = 0;
+	unsigned int i = 0;
+	while (i < n && (((uintptr_t)(cp + i)) & 3))
+		acc |= (cp[i++] |= c);
+	if (i + 4 <= n) {
+		uint32_t cc = c * 0x01010101u, wacc = 0, w4;
+		for (; i + 4 <= n; i += 4) {
+			memcpy(&w4, cp + i, 4);
+			w4 |= cc;
+			memcpy(cp + i, &w4, 4);
+			wacc |= w4;
+		}
+		wacc |= wacc >> 16;
+		wacc |= wacc >> 8;
+		acc |= (Byte)wacc;
+	}
+	while (i < n)
+		acc |= (cp[i++] |= c);
+	coltab[c] |= acc;
+}
+/* mputvid() without the picture */
+static void O2EM_HOT_FUNC(collide)(unsigned int ad, unsigned int len, Byte c)
+{
+	if ((ad > (unsigned long)clip_low) && (ad < (unsigned long)clip_high))
+		collide_run(ad, len > BMPW * BMPH - ad ? BMPW * BMPH - ad : len, c);
+}
 /* Parrot Cart: the same as the one below, a run at a time: the picture two
  * pixels a byte where it can, and coltab[c] once for the run (the OR of the
  * same values) */
 void O2EM_HOT_FUNC(mputvid)(unsigned int ad, unsigned int len, Byte d, Byte c)
 {
-	unsigned int i, n, a, e;
-	Byte v, acc;
+	unsigned int n, a, e;
+	Byte v;
 	if (len >= sizeof(coltab)) return;
 	if (c >= sizeof(coltab)) return;
 	if ((ad > (unsigned long)clip_low) && (ad < (unsigned long)clip_high)) {
@@ -408,29 +441,7 @@ void O2EM_HOT_FUNC(mputvid)(unsigned int ad, unsigned int len, Byte d, Byte c)
 			vscreen[a >> 1] = v | (v << 4);
 		if (a < e)
 			vscreen[a >> 1] = (vscreen[a >> 1] & 0xf0) | v;
-		/* the collisions: a byte at a time to a word's edge, then a word */
-		acc = 0;
-		{
-			Byte *cp = col + ad;
-			i = 0;
-			while (i < n && (((uintptr_t)(cp + i)) & 3))
-				acc |= (cp[i++] |= c);
-			if (i + 4 <= n) {
-				uint32_t cc = c * 0x01010101u, wacc = 0, w4;
-				for (; i + 4 <= n; i += 4) {
-					memcpy(&w4, cp + i, 4);
-					w4 |= cc;
-					memcpy(cp + i, &w4, 4);
-					wacc |= w4;
-				}
-				wacc |= wacc >> 16;
-				wacc |= wacc >> 8;
-				acc |= (Byte)wacc;
-			}
-			while (i < n)
-				acc |= (cp[i++] |= c);
-		}
-		coltab[c] |= acc;
+		collide_run(ad, n, c);
 	}
 }
 #else
@@ -700,6 +711,90 @@ void clear_collision()
 
 /*============================================================================*/
 /*============================================================================*/
+#ifdef O2EM_CART_SPRITES
+/* Parrot Cart: the frame's sprites, each on the lines it was drawn on. One
+ * whose registers didn't change between two of the frame's regions is one
+ * entry, so to draw them all again go by n, not down the list. */
+o2em_sprite_t o2em_sprites[O2EM_SPRITES_MAX];
+int o2em_sprite_count;
+uint32_t o2em_char_mask;
+
+static void __attribute__((noinline)) record_sprite(int n, int x, int y, int cl, int t, int rows, const Byte *dots)
+{
+	const int lo = clip_low / BMPW, hi = clip_high / BMPW, h = rows * ((t & 4) ? 4 : 2);
+	int k;
+	o2em_sprite_t *s, e;
+	if (y >= hi || y + h <= lo)
+		return;
+	memset(&e, 0, sizeof(e));
+	e.n = n;
+	e.pen = cl;
+	e.t = t & 7;
+	e.rows = rows;
+	memcpy(e.dots, dots, rows);
+	e.x = x;
+	e.y = y;
+	for (k = 0; k < 10 && !e.dots[k]; k++);
+	if (k == 10)
+		return;
+	for (k = o2em_sprite_count - 1; k >= 0; k--) {
+		s = &o2em_sprites[k];
+		if (s->n != n)
+			continue;
+		if (s->hi == lo && !memcmp(s, &e, offsetof(o2em_sprite_t, lo))) {
+			s->hi = hi;
+			return;
+		}
+		break;
+	}
+	e.lo = lo;
+	e.hi = hi;
+	if (o2em_sprite_count == O2EM_SPRITES_MAX)
+		o2em_sprite_draw(&e);		/* no room: into the picture now */
+	else
+		o2em_sprites[o2em_sprite_count++] = e;
+}
+
+void o2em_sprite_draw(const o2em_sprite_t *s)
+{
+	const int z = (s->t & 4) ? 2 : 1;	/* a dot is 2z pixels, 2z lines */
+	int l, b, i;
+	for (l = 0; l < s->rows * 2 * z; l++) {
+		const int j = l / (2 * z), y = s->y + l;
+		const int sm = (j & 1) ? (s->t & 1) : (((s->t >> 1) ^ s->t) & 1);
+		if (y < s->lo || y >= s->hi || y >= BMPH)
+			continue;
+		for (b = 0; b < 8; b++)
+			if (s->dots[j] >> b & 1)
+				for (i = 0; i < 2 * z; i++) {
+					const int x = s->x + b * 2 * z + sm + i;
+					Byte *p = vscreen + (y * BMPW + x) / 2;
+					if (x >= 0 && x < BMPW)
+						*p = (x & 1) ? ((*p & 0x0f) | (s->pen << 4)) : ((*p & 0xf0) | s->pen);
+				}
+	}
+}
+/* a character's (its dots are the other way round in the set) */
+static void __attribute__((noinline)) record_char(int n, int x, int y, int cl, int rows, int c, int wrap)
+{
+	Byte dots[10];
+	int j, b;
+	if (rows > 10)
+		rows = 10;
+	for (j = 0; j < rows; j++, c++) {
+		const Byte d = cset[wrap ? (c & wrap) : c];
+		for (dots[j] = 0, b = 0; b < 8; b++)
+			dots[j] |= (d >> b & 1) << (7 - b);
+	}
+	record_sprite(n, x, y, cl, 0, rows, dots);
+}
+#define SPRITE_DOT(ad, len, cl, c) collide(ad, len, c)
+#else
+#define SPRITE_DOT(ad, len, cl, c) mputvid(ad, len, cl, c)
+#endif
+
+/*============================================================================*/
+/*============================================================================*/
 void O2EM_HOT_FUNC(draw_display)()
 {
 	int i, j, x, sm, t;
@@ -738,11 +833,11 @@ void O2EM_HOT_FUNC(draw_display)()
 	 *  Bit 3 	This bit is the blue component for the char color.
 	 * */
 	for (i = 0x10; i < 0x40; i += 4)
-		draw_char(VDCwrite[i],VDCwrite[i+1],VDCwrite[i+2],VDCwrite[i+3]);
+		draw_char(i >> 2, VDCwrite[i],VDCwrite[i+1],VDCwrite[i+2],VDCwrite[i+3]);
 
 	/* draw quads, position mapping happens in ext_write (vmachine.c)*/
 	for(i = 0x40; i < 0x80; i+= 0x10)
-		draw_quad(VDCwrite[i], VDCwrite[i+1], VDCwrite[i+2], VDCwrite[i+3],
+		draw_quad(i >> 2, VDCwrite[i], VDCwrite[i+1], VDCwrite[i+2], VDCwrite[i+3],
 				VDCwrite[i+6], VDCwrite[i+7],
 				VDCwrite[i+10], VDCwrite[i+11],
 				VDCwrite[i+14], VDCwrite[i+15]);
@@ -759,6 +854,9 @@ void O2EM_HOT_FUNC(draw_display)()
 		/*174*/
 		if ((x < 164) && (y > 0) && (y < 232)) { /*TODO why 164 0 and 232 ?*/
 			pnt = y * BMPW + (x * 2) + BMP_XOFFS + sproff;
+#ifdef O2EM_CART_SPRITES
+			record_sprite(i >> 2, x * 2 + BMP_XOFFS + sproff, y, cl, t, 8, VDCwrite + pnt2);
+#endif
 			if (t & 4) { /*bit 2 If this bit is 1 the size of the sprite doubles*/
 				if ((pnt+BMPW*32 >= (unsigned long)clip_low) && (pnt <= (unsigned long)clip_high)) {
 					for (j=0; j<8; j++) {
@@ -767,10 +865,10 @@ void O2EM_HOT_FUNC(draw_display)()
 						for (b=0; b<8; b++) {
 							if (d1 & 0x01) {
 								if ((x+b+sm < 159) && (y+j < 247)) {
-									mputvid(sm+pnt,4,cl,c);
-									mputvid(sm+pnt+BMPW,4,cl,c);
-									mputvid(sm+pnt+2*BMPW,4,cl,c);
-									mputvid(sm+pnt+3*BMPW,4,cl,c);
+									SPRITE_DOT(sm+pnt,4,cl,c);
+									SPRITE_DOT(sm+pnt+BMPW,4,cl,c);
+									SPRITE_DOT(sm+pnt+2*BMPW,4,cl,c);
+									SPRITE_DOT(sm+pnt+3*BMPW,4,cl,c);
 								}
 							}
 							pnt += 4;
@@ -787,8 +885,8 @@ void O2EM_HOT_FUNC(draw_display)()
 						for (b = 0; b < 8; b++) {
 							if (d1 & 0x01) {
 								if ((x+b+sm<160) && (y+j<249)) {
-									mputvid(sm + pnt, 2, cl, c);
-									mputvid(sm + pnt + BMPW, 2, cl, c);
+									SPRITE_DOT(sm + pnt, 2, cl, c);
+									SPRITE_DOT(sm + pnt + BMPW, 2, cl, c);
 								}
 							}
 							pnt += 2;
@@ -810,7 +908,7 @@ void O2EM_HOT_FUNC(draw_display)()
  * chr = This register holds the lowest 8 bits of the charset pointer.
  * col bit 0 = This is bit 8 of the charset pointer, the highest bit.
  * */
-void O2EM_HOT_FUNC(draw_char)(Byte ypos, Byte xpos, Byte chr, Byte col)
+void O2EM_HOT_FUNC(draw_char)(int n4, Byte ypos, Byte xpos, Byte chr, Byte col)
 {
 	int j, c;
 	Byte cl, d1;
@@ -839,13 +937,26 @@ void O2EM_HOT_FUNC(draw_char)(Byte ypos, Byte xpos, Byte chr, Byte col)
 		cl = ((cl&2) | ((cl&1)<<2) | ((cl&4)>>2)) + 8;
 
 		if ((y>0) && (y<232) && (xpos<157)) {
+#ifdef O2EM_CART_SPRITES
+			const int given = o2em_char_mask >> n4 & 1;
+			if (given)
+				record_char(n4, (xpos - 8) * 2 + BMP_XOFFS, y, cl, n, c, 0);
+#endif
 			for (j=0; j<n; j++) {
 				d1 = cset[c+j];
 				for (b=0; b<8; b++) {
 					if (d1 & 0x80) {
 						if ((xpos-8+b < 160) && (y+j < 240)) {
+#ifdef O2EM_CART_SPRITES
+							if (given) {
+								collide(pnt, 2, COL_CHAR);
+								collide(pnt + BMPW, 2, COL_CHAR);
+							} else
+#endif
+							{
 							mputvid(pnt, 2, cl, COL_CHAR);
 							mputvid(pnt + BMPW, 2, cl, COL_CHAR);
+							}
 						}
 					}
 					pnt+=2;
@@ -862,7 +973,7 @@ void O2EM_HOT_FUNC(draw_char)(Byte ypos, Byte xpos, Byte chr, Byte col)
  * This code is quite slow and needs a rewrite by somebody with more experience
  * than I (sgust) have */
 
-void O2EM_HOT_FUNC(draw_quad)(Byte ypos, Byte xpos, Byte cp0l, Byte cp0h, Byte cp1l, Byte cp1h, Byte cp2l, Byte cp2h, Byte cp3l, Byte cp3h)
+void O2EM_HOT_FUNC(draw_quad)(int n4, Byte ypos, Byte xpos, Byte cp0l, Byte cp0h, Byte cp1l, Byte cp1h, Byte cp2l, Byte cp2h, Byte cp3l, Byte cp3h)
 {
 	/* char set pointers */
 	int chp[4];
@@ -894,6 +1005,12 @@ void O2EM_HOT_FUNC(draw_quad)(Byte ypos, Byte xpos, Byte cp0l, Byte cp0h, Byte c
 	col[2] = (cp2h & 0xe) >> 1;
 	col[3] = (cp3h & 0xe) >> 1;
 	for(i = 0; i < 4; i++) col[i] = ((col[i] & 2) | ((col[i] & 1) << 2) | ((col[i] & 4) >> 2)) + 8;
+#ifdef O2EM_CART_SPRITES
+	const int given = o2em_char_mask >> n4 & 15;
+	for (i = 0; i < 4; i++)
+		if (given >> i & 1)
+			record_char(n4 + i, (xpos - 8) * 2 + BMP_XOFFS + i * 32, ypos & 0xfe, col[i], lines, chp[i], 0x1ff);
+#endif
 	/* now draw the quad line by line controlled by the last quad */
 	while(lines-- > 0) {
 		off = 0;
@@ -902,8 +1019,16 @@ void O2EM_HOT_FUNC(draw_quad)(Byte ypos, Byte xpos, Byte cp0l, Byte cp0h, Byte c
 			/* draw sub-quad pixel by pixel, but stay in same line */
 			for(j = 0; j < 8; j++) {
 				if((cset[chp[i]] & (1 << (7-j))) && (off < BMPW)) {
+#ifdef O2EM_CART_SPRITES
+					if (given >> i & 1) {
+						collide(pnt+off, 2, COL_CHAR);
+						collide(pnt+off+BMPW, 2, COL_CHAR);
+					} else
+#endif
+					{
 					mputvid(pnt+off, 2, col[i], COL_CHAR);
 					mputvid(pnt+off+BMPW, 2, col[i], COL_CHAR);
+					}
 				}
 				/* next pixel */
 				off += 2;

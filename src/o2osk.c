@@ -38,11 +38,13 @@ static const cell_t cells[] = {
     {3, 19, 5, O2K_SPACE, OSK_NONE, NULL},
     {3, 25, 5, O2K_CLEAR, OSK_NONE, NULL},
     {4, 1, 5, -1, OSK_RESET, "RESET"},
-    {4, 8, 15, -1, OSK_STICKS, NULL},
-    {4, 25, 4, -1, OSK_DONE, "DONE"},
+    {4, 7, 12, -1, OSK_STICKS, NULL},
+    {4, 20, 7, -1, OSK_SPRITES, NULL},
+    {4, 28, 4, -1, OSK_DONE, "DONE"},
 };
 #define CELLS ((int)(sizeof cells / sizeof cells[0]))
-#define STICKS_CELL (CELLS - 2)
+#define STICKS_CELL (CELLS - 3)
+#define SPRITES_CELL (CELLS - 2)
 
 static struct {
     bool open, dirty;
@@ -51,8 +53,9 @@ static struct {
     uint8_t hold;                       // lists the stick has been held (for the repeat)
     bool pressing;                      // fire held on a key
     char sticks[16];
+    bool no_sprites;
     uint32_t version;                   // what it shows changed
-} o = {.cur = 0, .sticks = "STICKS: BOTH"};
+} o = {.cur = 0, .sticks = "STICKS BOTH"};
 
 void osk_open(void) {
     o.open = true;
@@ -68,6 +71,11 @@ void osk_sticks_label(const char *s) {
         strncpy(o.sticks, s, sizeof o.sticks - 1);
         o.dirty = true;
     }
+}
+
+void osk_sprites(bool on) {
+    if (o.no_sprites == on) o.dirty = true;
+    o.no_sprites = !on;
 }
 
 static int centre(int i) { return cells[i].col * 2 + cells[i].w; }
@@ -129,7 +137,8 @@ void osk_line(int y, uint8_t *out) {
     for (int i = 0; i < CELLS; i++) {
         const cell_t *c = &cells[i];
         if (c->row != row) continue;
-        const char *label = c->label ? c->label : i == STICKS_CELL ? o.sticks : o2_key_name(c->key);
+        const char *label = c->label ? c->label : i == STICKS_CELL ? o.sticks :
+                            i == SPRITES_CELL ? (o.no_sprites ? "SPR OFF" : "SPR ON") : o2_key_name(c->key);
         const bool cur = i == o.cur;
         const uint8_t bg = cur ? (o.pressing ? C_HELD : C_CUR) : C_BACK, fg = cur ? 1 : C_TEXT;
         const int len = (int)strlen(label);

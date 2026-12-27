@@ -14,6 +14,7 @@
  *   Changed for the Parrot Cart (2026): the data ROM is 4K and its reads stay in
  *   it; writes to the sound registers go to the plugin's sound too;
  *   o2em_fps() says the frame rate the game was set to.
+ *   voices[] is one entry (no samples are loaded).
  *   Includes o2em_cart.h in place of o2em_pico.h.
  */
 
@@ -106,7 +107,11 @@ Byte *megarom;
 
 int key2[128];
 int joykeystab[128];
+#ifndef O2EM_CART_SPRITES
 SAMPLE *voices[9][128];
+#else
+SAMPLE *voices[1][1];	/* Parrot Cart: there are no voice samples (voice_ok stays 0), and RAM is short */
+#endif
 
 static unsigned int key_map_G7400[8][8]= {
 	{KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7},

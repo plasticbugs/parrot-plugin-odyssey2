@@ -16,7 +16,8 @@
  * stall to mitigate. On Pico, o2em_pico.h defines this to expand to
  * __not_in_flash_func to place the function in SRAM.  *
  *   Changed for the Parrot Cart (2026): includes o2em_cart.h in place of
- *   o2em_pico.h (and o2em_pico_callbacks.h, which it declares).
+ *   o2em_pico.h (and o2em_pico_callbacks.h, which it declares); voices[] is
+ *   one entry, as no samples are loaded (O2EM_CART_SPRITES).
  */
 #define O2EM_HOT_FUNC(name) name
 #endif
@@ -73,7 +74,11 @@ extern long regionoff;
 extern int sproff;
 extern int tweakedaudio;
 
+#ifndef O2EM_CART_SPRITES
 extern SAMPLE *voices[9][128];
+#else
+extern SAMPLE *voices[1][1];
+#endif
 
 Byte read_P2();
 int snapline(int pos, Byte reg, int t);

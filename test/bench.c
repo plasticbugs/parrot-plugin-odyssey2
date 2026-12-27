@@ -31,6 +31,7 @@ static arc_dac_t dac;
 static arc_run_t run;
 static uint8_t list[0x4000];
 static uint8_t pic[O2PIC_MEM];
+static o2spr_mem_t spr;
 static uint32_t lists, pictures;
 
 void o2_frame(const uint8_t *pens) {
@@ -54,7 +55,7 @@ static void controls(void) {
 static void bench_list(void) {
     controls();
     o2_run_to(arc_run_next(&run));
-    if (arc_run_picture(&run, screen.dirty) >= 0) {
+    if (arc_run_picture(&run, screen.dirty || spr.tables.pending) >= 0) {
         o2pic_draw(&screen);
         pictures++;
     }
@@ -94,7 +95,8 @@ int main(void) {
     arc_dac_init(&dac);
     if (o2_start(bench_data + 4, cart, size) != O2_OK)
         for (;;) bench_mark();
-    o2pic_init(pic);
+    o2pic_init(pic, &spr);
+    arc_screen_sprites(&screen, &spr.tables);
     arc_run_start(&run, o2_now(), ARC_CYCLES_Q16(o2_hz()), LEAD, 4);
     o2snd_init(o2_now(), o2_line_q4());
     for (;;) {

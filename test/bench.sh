@@ -16,7 +16,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/o2bench.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 python3 -c 'import os, struct, sys; g = open(sys.argv[2], "rb").read(); open(sys.argv[3], "wb").write(struct.pack("<I", len(g)) + open(sys.argv[1], "rb").read()[:1024] + g)' \
     "$bios" "$game" "$tmp/data.bin"
-"$kit/tools/armcount/build.sh" "$tmp/bench.elf" "$kit/test/bench.c" "$kit/src/o2glue.c" "$kit/src/o2pic.c" \
+"$kit/tools/armcount/build.sh" "$tmp/bench.elf" "$kit/test/bench.c" "$kit/src/o2glue.c" "$kit/src/o2pic.c" "$kit/src/o2spr.c" \
     "$kit/src/o2snd.c" "$kit"/lib/arcade/arclist.c "$kit"/lib/arcade/arcdac.c "$kit"/lib/arcade/arcscreen.c \
     "$kit/lib/scalen/scalen.c" --hot "$kit"/vendor/o2em/*.c -- -I"$kit/src" -I"$kit/vendor/o2em" -D__O2EM_PICO__ \
     -DPICO_RP2350=1 -w
