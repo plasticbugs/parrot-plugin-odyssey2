@@ -1,6 +1,6 @@
 Changes since 0.1.4:
 
-- Sprites keep their colors. The Odyssey 2's sprites are the ColecoVision's own sprites now, and so are characters that would lose a color, when there's room.
+- Sprites keep their colors. The Odyssey 2's sprites are drawn with the ColecoVision's sprites now. So are characters that would lose a color, when there's room.
 - SPR on the on-screen keyboard (keypad \*) turns this off and on, so you can compare.
 - A sprite leaving at the right edge no longer shows up at the left.
 
