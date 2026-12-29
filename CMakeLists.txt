@@ -17,7 +17,7 @@ set(BUILD_EPOCH 1795910400)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
-add_executable(odyssey_2 src/main.c src/o2glue.c src/o2osk.c src/o2pic.c src/o2snd.c src/o2spr.c)
+add_executable(odyssey_2 src/main.c src/o2glue.c src/o2osk.c src/o2pic.c src/o2snd.c src/o2spr.c src/o2voice.c)
 # lists that run back to back, so the sound's samples come at an even rate;
 # the console's controller 2 is read too (cvf_input2), for player 2
 parrotcart_frames(odyssey_2 CONTROLLER2 BACK_TO_BACK)
@@ -27,7 +27,8 @@ parrotcart_frames(odyssey_2 CONTROLLER2 BACK_TO_BACK)
 target_sources(odyssey_2 PRIVATE
     ${PARROTCART_DIR}/lib/arcade/arclist.c ${PARROTCART_DIR}/lib/arcade/arcdac.c
     ${PARROTCART_DIR}/lib/arcade/arcscreen.c ${PARROTCART_DIR}/lib/arcade/arcroms.c
-    ${PARROTCART_SDK}/sdk/swzip.c ${PARROTCART_DIR}/lib/scalen/scalen.c)
+    ${PARROTCART_SDK}/sdk/swzip.c ${PARROTCART_DIR}/lib/scalen/scalen.c
+    ${PARROTCART_DIR}/lib/sp0256/sp0256.c)            # The Voice's speech chip
 
 # O2EM's core (vendor/o2em/VENDORED.md), as pico-pacPlus builds it: its
 # own files at -O3 with their warnings off, its platform header o2em_cart.h
@@ -36,6 +37,8 @@ target_sources(odyssey_2 PRIVATE ${O2EM_SOURCES})
 set_source_files_properties(${O2EM_SOURCES} PROPERTIES COMPILE_OPTIONS "-w;-O3;-fno-data-sections")
 target_include_directories(odyssey_2 PRIVATE vendor/o2em src)
 target_compile_definitions(odyssey_2 PRIVATE __O2EM_PICO__ PICO_RP2350=1)
+# (nothing prints a float: 3 KB of code less)
+target_compile_definitions(odyssey_2 PRIVATE PICO_PRINTF_SUPPORT_FLOAT=0 PICO_PRINTF_SUPPORT_EXPONENTIAL=0)
 
 # The features (docs/features.md). Each one links its code, sets up the
 # USB port with only what it needs, and puts its flag in the .CVP's USES:
@@ -45,7 +48,7 @@ target_compile_definitions(odyssey_2 PRIVATE __O2EM_PICO__ PICO_RP2350=1)
 #   CARD                          the card: files and saves (a plugin with
 #                                 OPENS needs it to read its file)
 # To add one later, add its word here and its code to src/main.c.
-cvcart_features(odyssey_2 PADS KEYBOARD CARD)
+cvcart_features(odyssey_2 PADS KEYBOARD PSRAM CARD)
 
 # The USB host (core 0 only) is built for size by the SDK (CVUSB_OPTIMIZE,
 # sdk/firmware/revc/sdk/cvplugin.cmake): at the plugin's -O3 it no longer
@@ -53,6 +56,6 @@ cvcart_features(odyssey_2 PADS KEYBOARD CARD)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(odyssey_2 ID parrotcart.odyssey2 NAME "Odyssey 2" VERSION 0.1.5 BY "Parrot Cart"
+cvcart_plugin(odyssey_2 ID parrotcart.odyssey2 NAME "Odyssey 2" VERSION 0.1.6 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE ODYSSEY2.CVP
               HOME /Odyssey2 OPENS .bin FILE_ICON src/file_icon.txt)

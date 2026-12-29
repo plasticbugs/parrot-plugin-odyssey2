@@ -119,7 +119,7 @@ tree() {
 o2() {
     name=$1; shift
     run "$name" "$kit/src" --vendor '../vendor/o2em/*.c' --include ../vendor/o2em --define __O2EM_PICO__ \
-        --define PICO_RP2350=1 --src '../lib/arcade/arc*.c' --src ../lib/scalen/scalen.c "$@"
+        --define PICO_RP2350=1 --src '../lib/arcade/arc*.c' --src ../lib/scalen/scalen.c --src ../lib/sp0256/sp0256.c "$@"
 }
 # Started from Apps, with no game: it says to pick one
 if wanted odyssey2; then

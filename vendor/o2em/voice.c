@@ -14,6 +14,7 @@
  *   Changed for the Parrot Cart (2026): includes o2em_cart.h in place of
  *   o2em_pico.h (and o2em_pico_callbacks.h, which it declares); voices[] is
  *   one entry, as no samples are loaded (O2EM_CART_SPRITES).
+ *   get_voice_status() asks the plugin's speech chip.
  */
 
 
@@ -157,6 +158,9 @@ void set_voice_bank(int bank)
 /*===========================================================================*/
 int get_voice_status()
 {
+#ifdef __O2EM_PICO__
+	return o2em_voice_t0();		/* Parrot Cart: The Voice is the plugin's, as MAME has it */
+#endif
 	if (voice_ok) {
 		update_voice();
 		if (voice_st)

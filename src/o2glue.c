@@ -23,6 +23,7 @@
 #include "vpp.h"
 
 #include "o2snd.h"
+#include "o2voice.h"
 
 // ---- what the core expects of its platform ----------------------------------------------
 struct Joystick joy[2];
@@ -62,6 +63,9 @@ void o2em_render_frame(Byte *vs, Byte *colbuf, int width, int height, const unsi
 // o2snd.c makes it from the registers instead
 void o2em_sound_output(unsigned char *buffer, int len) { (void)buffer; (void)len; }
 void o2em_sound_write(int reg, int value) { o2snd_write(o2em_clock, reg, value); }
+
+void o2em_voice_write(int adr, int data) { o2voice_write(o2em_clock, (uint8_t)adr, (uint8_t)data); }
+int o2em_voice_t0(void) { return o2voice_t0(o2em_clock); }
 
 // ---- the controls -------------------------------------------------------------------------
 static uint8_t stick[2];               // O2EM's joy[0] and joy[1]: the right joystick and the left
@@ -167,7 +171,16 @@ o2_load_t o2_start(const uint8_t *bios, const uint8_t *cart, uint32_t size) {
     o2em_clock = 0;
     o2em_stop = 0;
     o2snd_init(0, o2_line_q4());
+    o2voice_start(NULL, 0, o2_hz());
     return O2_OK;
+}
+
+// A 16K cart (its banks are picked by the same writes that talk) and one
+// with a data ROM on the bus don't work through The Voice, in MAME either
+bool o2_voice(const uint8_t *rom) {
+    const bool ok = app_data.bank != 4 && !app_data.exrom;
+    o2voice_start(ok ? rom : NULL, o2em_clock, o2_hz());
+    return o2voice_on();
 }
 
 uint32_t o2_crc(void) { return (uint32_t)app_data.crc; }

@@ -28,9 +28,11 @@ the Parrot Cart.
 | `cpu.c` | `cpu_exec()` counts `o2em_clock` and also returns once it reaches `o2em_stop`, so the plugin runs the machine a list's time at a time |
 | `vdc.c` | The picture and collision buffers are static memory, not the heap. With `O2EM_CART_PACK_VSCREEN` the picture is 4 bits a pixel (as pico-pacPlus's RP2040 build has it) and the collision buffer stays whole (as its RP2350 build has it), and `mputvid()` draws a run at a time: two pixels a byte, the collision buffer a word at a time, and the run's collisions into `coltab` once; `draw_grid()` works out which of a bar's 24 lines are in the clip window instead of trying each (the same frames, as checked below). With `O2EM_CART_SPRITES` the four sprites, and the characters the plugin asks for, are recorded for it instead of drawn, with their collisions kept as they were, and `o2em_sprite_draw()` puts one into the picture |
 | `roms.c` | `load_cart_from_memory()` knows Musician and 4 in 1 Row by their CRC, as O2EM's `load_cart()` does (the pico build never set it, so they showed nothing), and their data ROM is the whole 4K file, as in MAME |
-| `vmachine.c` | The data ROM is 4K and its reads stay in it; writes to the sound registers ($A7-$AA) go to the plugin's sound too; `o2em_fps()` says the frame rate the game was set to (60, or 50 for a European game), so the plugin runs each game as fast as O2EM does |
+| `vmachine.c` | The data ROM is 4K and its reads stay in it; writes to the sound registers ($A7-$AA) go to the plugin's sound too; `o2em_fps()` says the frame rate the game was set to (60, or 50 for a European game), so the plugin runs each game as fast as O2EM does; writes to The Voice go to the plugin's (`src/o2voice.c`), on the P1 bits MAME has them on; the matrix's two empty places are no key, where they were the A key's number, so A typed a $ in Type & Tell! |
 | `crc32.c` | `crc32_file()` left out (it read FatFs files) |
-| `voice.c`, `vmachine.h` | With `O2EM_CART_SPRITES`, no table of voice samples (the plugin has no speech), which frees 4.6 KB |
+| `voice.c`, `vmachine.h` | With `O2EM_CART_SPRITES`, no table of voice samples (O2EM plays The Voice from recordings, and the plugin has the chip itself), which frees 4.6 KB |
+| `voice.c`, `o2em_cart.h` | `get_voice_status()`, the CPU's T0, asks the plugin's Voice (`o2em_voice_t0`) |
+| `types.h` | `MAXC` is 32: the paths in `app_data`, never set here, take 160 bytes in place of 5 KB |
 | `audio.c`, `keyboard.c`, `voice.c`, `vpp.c`, `vdc.h`, `vmachine.h` | Include `o2em_cart.h` in place of `o2em_pico.h` |
 
 ## Checked

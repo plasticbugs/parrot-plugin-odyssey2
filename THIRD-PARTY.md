@@ -1,14 +1,16 @@
 # What in this repository came from elsewhere
 
-The plugin's code is MIT (`LICENSE`), but for two parts that came from
+The plugin's code is MIT (`LICENSE`), but for these parts, which came from
 other projects:
 
 | Where | What | License |
 |---|---|---|
 | `vendor/o2em/` | O2EM 2 1.51's core: the 8048, the 8244's picture and the machine (Daniel Boris, Andre de la Rocha, Arlindo M. de Oliveira, LABBE Corentin), as [pico-pacPlus](https://github.com/PicoPlus-devel/pico-pacPlus) ports it to the RP2350 (31b5eb3), with the Parrot Cart's changes listed in its `VENDORED.md` and marked at the top of each changed file. [O2EM](https://sourceforge.net/projects/o2em/) | Clarified Artistic License (`vendor/o2em/LICENSE.TXT`) |
 | `src/o2snd.c`, `src/o2snd.h` | the 8244's sound, in C after MAME's `src/devices/video/i8244.cpp` (Wilbert Pol, hap) | BSD 3-Clause (`src/LICENSE-o2snd`) |
+| `src/o2voice.c`, `src/o2voice.h` | The Voice, in C after MAME 0.288's `src/devices/bus/odyssey2/voice.cpp` (Fabio Priuli) | BSD 3-Clause (`src/LICENSE-o2voice`) |
+| `lib/sp0256/` | The Voice's speech chip, the GI SP0256, from MAME 0.288's `src/devices/sound/sp0256.cpp` (Joseph Zbiciak, Tim Lindner), in C | BSD 3-Clause (`lib/sp0256/LICENSE`) |
 
-A built plugin contains both, so the README credits them. The Clarified
+A built plugin contains them all, so the README credits them. The Clarified
 Artistic License lets the changed core go out in a built plugin with its
 source, changes and all: this repository, at the release's tag.
 

@@ -14,7 +14,8 @@
  *   Changed for the Parrot Cart (2026): the data ROM is 4K and its reads stay in
  *   it; writes to the sound registers go to the plugin's sound too;
  *   o2em_fps() says the frame rate the game was set to.
- *   voices[] is one entry (no samples are loaded).
+ *   voices[] is one entry (no samples are loaded), and writes to The Voice go
+ *   to the plugin. The A key no longer presses the matrix's two empty places.
  *   Includes o2em_cart.h in place of o2em_pico.h.
  */
 
@@ -115,7 +116,8 @@ SAMPLE *voices[1][1];	/* Parrot Cart: there are no voice samples (voice_ok stays
 
 static unsigned int key_map_G7400[8][8]= {
 	{KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7},
-	{KEY_8, KEY_9, 0, 0, KEY_SPACE, KEY_SLASH, KEY_L, KEY_P},
+	{KEY_8, KEY_9, KEY_MAX - 1, KEY_MAX - 1, KEY_SPACE,	/* Parrot Cart: no key there; 0 is KEY_A, so A typed $ */
+	 KEY_SLASH, KEY_L, KEY_P},
 	{KEY_PLUS_PAD, KEY_W, KEY_E, KEY_R, KEY_T, KEY_U, KEY_I, KEY_O},
 	{KEY_Q, KEY_S, KEY_D, KEY_F, KEY_G, KEY_H, KEY_J, KEY_K},
 	{KEY_A, KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_M, KEY_STOP},
@@ -627,6 +629,12 @@ void O2EM_HOT_FUNC(ext_write)(Byte dat, ADDRESS adr) {
 	int i;
 	int l;
 
+#ifdef __O2EM_PICO__
+	/* Parrot Cart: The Voice, on the bus next to everything else (MAME's
+	 * odyssey2_state::io_write and o2_voice_device::io_write) */
+	if (!(p1 & 0x50) && (adr & 0x80))
+		o2em_voice_write(adr & 0xFF, dat);
+#endif
 	if (!(p1 & 0x08)) {
 		/* Handle VDC Write */
 		if (!(VDCwrite[0xA0] & 0x20) || (app_data.allowvdcalways==1) || (adr>0x7F)) {

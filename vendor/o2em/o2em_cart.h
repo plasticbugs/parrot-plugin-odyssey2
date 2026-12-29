@@ -44,6 +44,11 @@ extern uint32_t o2em_char_mask;
  * the picture's sides, which it has at the other side) */
 void o2em_sprite_draw(const o2em_sprite_t *s);
 
+/* The Voice (the plugin's src/o2voice.c): a write to the cartridge's upper
+ * addresses, as MAME's odyssey2 passes them to it, and its T0 */
+void o2em_voice_write(int adr, int data);
+int o2em_voice_t0(void);
+
 /* Hot paths: the cart runs plugins from SRAM, so there's nothing to do. */
 #define O2EM_HOT_FUNC(name) name
 

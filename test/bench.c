@@ -21,8 +21,13 @@
 #include "o2glue.h"
 #include "o2pic.h"
 #include "o2snd.h"
+#include "o2voice.h"
 
 #define LEAD 40                         // as main.c
+
+// The Voice's ROMs are in the PSRAM, as on the cart (test/bench.sh, VOICE)
+#define PSRAM ((uint8_t *)0x11000000)
+uint8_t bench_voice;                    // 1: they're there
 
 uint8_t bench_data[4 + 1024 + O2_ROM_MAX];
 
@@ -61,6 +66,7 @@ static void bench_list(void) {
     }
     int16_t s[ARC_PCM_N];
     o2snd_render(run.target - LEAD, s, ARC_PCM_N);
+    o2voice_mix(run.target - LEAD, s, ARC_PCM_N);
     arc_screen_pcm_list(&screen, list, arc_dac_samples(&dac, s, ARC_PCM_N));
     lists++;
 }
@@ -95,6 +101,7 @@ int main(void) {
     arc_dac_init(&dac);
     if (o2_start(bench_data + 4, cart, size) != O2_OK)
         for (;;) bench_mark();
+    if (bench_voice) o2_voice(PSRAM);
     o2pic_init(pic, &spr);
     arc_screen_sprites(&screen, &spr.tables);
     arc_run_start(&run, o2_now(), ARC_CYCLES_Q16(o2_hz()), LEAD, 4);

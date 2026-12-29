@@ -26,6 +26,10 @@ typedef enum { O2_OK, O2_BAD_SIZE, O2_IS_BIOS } o2_load_t;
 // copies it into its banks, so cart can go back to its owner). The core's
 // settings are pico-pacPlus's.
 o2_load_t o2_start(const uint8_t *bios, const uint8_t *cart, uint32_t size);
+// The Voice plugged in under the cartridge, with its ROMs (o2voice.h), right
+// after o2_start. False: the cartridge can't have it, and plays without
+bool o2_voice(const uint8_t *rom);
+#define O2_CRC_VOICE_ROM 0x1B9F2F16u    // the game with a speech ROM of its own (MAME's sidspell)
 // the cartridge's CRC-32, as the core knows it
 uint32_t o2_crc(void);
 // RESET on the console's keyboard

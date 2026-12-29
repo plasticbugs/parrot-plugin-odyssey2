@@ -246,7 +246,7 @@ b2b_fails() {
 o2() {
     name=$1; shift
     run "$name" "$kit/src" --vendor '../vendor/o2em/*.c' --include ../vendor/o2em --define __O2EM_PICO__ \
-        --define PICO_RP2350=1 --src '../lib/arcade/arc*.c' --src ../lib/scalen/scalen.c "$@"
+        --define PICO_RP2350=1 --src '../lib/arcade/arc*.c' --src ../lib/scalen/scalen.c --src ../lib/sp0256/sp0256.c "$@"
 }
 # a card with an /Odyssey2 folder: o2card NAME, then files into $out/tree-NAME/Odyssey2, then o2card_make NAME
 o2card() { rm -rf "$out/tree-$1" "$out/card-$1.cdr"; mkdir -p "$out/tree-$1/Odyssey2" "$out/tree-$1/PLUGINS"; }
@@ -310,6 +310,34 @@ if wanted odyssey2-game; then
             o2 odyssey2-old 'note "O2 [0-9A-F]{8} [0-9]+/s 0 late"' 'back to the menu'
     else
         echo "odyssey2-game: skipped (O2_BIOS and O2_GAME name your BIOS and a game)"
+    fi
+fi
+# The Voice: your BIOS, its ROMs (MAME's o2_voice.zip) and a game that talks:
+#   O2_BIOS=... O2_VOICE=~/o2/o2_voice.zip O2_VOICE_GAME="..." test/run.sh odyssey2-voice
+# It's there with the zip in /BIOS or /Odyssey2, or two of its files alone
+# under any names. It isn't with one of them missing, and the game plays.
+if wanted odyssey2-voice; then
+    if [ -f "${O2_BIOS:-}" ] && [ -f "${O2_VOICE:-}" ] && [ -f "${O2_VOICE_GAME:-}" ]; then
+        for t in zip home files part; do
+            o2card "v$t"
+            mkdir -p "$out/tree-v$t/BIOS"
+            cp "$O2_BIOS" "$out/tree-v$t/BIOS/o2rom.bin"
+            cp "$O2_VOICE_GAME" "$out/tree-v$t/Odyssey2/Game.bin"
+            voice=' voice'
+            case $t in
+                zip) cp "$O2_VOICE" "$out/tree-v$t/BIOS/O2_VOICE.ZIP" ;;
+                home) cp "$O2_VOICE" "$out/tree-v$t/Odyssey2/o2_voice.zip" ;;
+                *) python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); [open(sys.argv[2] + "/speech%d.rom" % n, "wb").write(z.read(i)) for n, i in enumerate(z.infolist()) if i.CRC in (0x4BB43724, 0x509367B5)]' \
+                       "$O2_VOICE" "$out/tree-v$t/BIOS" ;;
+            esac
+            [ "$t" = part ] && { find "$out/tree-v$t/BIOS" -name 'speech*' -size +4k -delete; voice=; }
+            o2card_make "v$t"
+            PC_CARD=$out/card-v$t.cdr PC_OPEN=/Odyssey2/Game.bin PC_END=9000 \
+                PC_SCRIPT="2000:key=1 2200:key= 4000:joy=right 6000:joy=up+fire 8000:joy=" \
+                o2 "odyssey2-voice-$t" "note \"O2 [0-9A-F]{8} [0-9]+/s 0 late$voice\"" 'back to the menu'
+        done
+    else
+        echo "odyssey2-voice: skipped (O2_BIOS, O2_VOICE and O2_VOICE_GAME name your BIOS, The Voice's ROMs and a game that talks)"
     fi
 fi
 # ---- the examples ----

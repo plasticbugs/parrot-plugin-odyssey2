@@ -14,8 +14,13 @@
 // names match in any case), or in /ODYSSEY2.ZIP (MAME's odyssey2.zip). A
 // zip in either folder counts too.
 //
+// With The Voice's ROMs in /BIOS too (MAME's o2_voice.zip, or its files; the
+// zip can be in /Odyssey2), the machine has The Voice (o2voice.c). They're 34K, kept in
+// the cart's PSRAM: the chip reads a few hundred bytes a second as it talks.
+//
 //   note "O2 7108E058 60/s 0 late"   the game's CRC, pictures a second,
 //                                    lists the console ran again
+//                                    ("voice" after it: The Voice is there)
 #include <stdio.h>
 #include <string.h>
 
@@ -28,6 +33,7 @@
 #include "arcade/arcscreen.h"
 #include "cvframes.h"
 #include "cvinput.h"
+#include "cvpsram.h"
 #include "cvsd.h"
 #include "cvusb.h"
 #include "font8.h"                      // the menu's 8x8 font, ASCII 32-95
@@ -38,6 +44,7 @@
 #include "o2osk.h"
 #include "o2pic.h"
 #include "o2snd.h"
+#include "o2voice.h"
 
 #define LEAD 40                         // the sound's distance behind the machine, in its cycles
 #define HOME "/Odyssey2"                // CMakeLists.txt's HOME
@@ -263,6 +270,24 @@ static void controls(void) {
 }
 
 // ---- the start ---------------------------------------------------------------------------
+// The Voice's ROMs into the PSRAM, laid out as the chip sees them, or NULL.
+// The third is one game's, so it isn't missed here.
+static const uint8_t *load_voice(void) {
+    if (!cvpsram_init()) return NULL;
+    uint8_t *const at = CVPSRAM_CACHED;
+    memset(at, 0, O2VOICE_SIZE);
+    const arc_rom_t roms[] = {{"sp0256b-019.bin", 0x800, 0x4BB43724, at + 0x1000 - O2VOICE_AT},
+                              {"spr128-003.bin", 0x4000, 0x509367B5, at + 0x4000 - O2VOICE_AT},
+                              {"spr128-004.bin", 0x4000, 0xE79DFB75, at + 0x8000 - O2VOICE_AT}};
+    // the zip by its name first, as /BIOS can hold a lot; then any file there
+    // (list is too small for one of its ROMs packed and unpacked: the PSRAM isn't)
+    uint8_t *const buf = at + 0x10000;
+    const uint32_t max = 0x10000;
+    uint32_t found = arc_roms_load(&fs, NULL, "/BIOS/o2_voice.zip", roms, 3, buf, max, tick);
+    if (found != 7) found |= arc_roms_load(&fs, "/BIOS", HOME "/o2_voice.zip", roms, 3, buf, max, tick);
+    return (found & 3) == 3 ? at : NULL;
+}
+
 static void start(void) {
     const cvl_t *b = cvf_launch();
     if (!b || !b->path[0]) stop("PICK A GAME IN THE MENU", "(A .BIN FILE)", "Odyssey 2: no game");
@@ -287,6 +312,8 @@ static void start(void) {
             found = arc_roms_load(&fs, dirs[d], d && !k ? "/ODYSSEY2.ZIP" : NULL, &roms[k], 1, cart, O2_ROM_MAX, tick);
     if (!found) stop("PUT THE BIOS IN /BIOS", "O2ROM.BIN, 1K", "Odyssey 2: no BIOS in /BIOS");
 
+    const uint8_t *speech = load_voice();
+
     // the game: open again, as finding the BIOS opened other files (fs_t has
     // one open file, and fs_lba reads that one's)
     if (fs_open(&fs, &file) != FS_OK) stop("THE GAME WON'T OPEN", "", "Odyssey 2: can't open the game");
@@ -301,6 +328,9 @@ static void start(void) {
     case O2_BAD_SIZE: stop("NOT AN ODYSSEY 2 GAME", "(2K, 4K, 8K, 12K OR 16K)", "Odyssey 2: not a game");
     default: break;
     }
+    // (the third ROM is on one game's cartridge, and only that game finds it)
+    if (speech && o2_crc() != O2_CRC_VOICE_ROM) memset(CVPSRAM_CACHED + 0x8000 - O2VOICE_AT, 0, 0x4000);
+    o2_voice(speech);
 }
 
 int main(void) {
@@ -326,11 +356,13 @@ int main(void) {
         if (arc_run_picture(&run, screen.dirty || SPRITES->tables.pending) >= 0) o2pic_draw(&screen);
         int16_t s[ARC_PCM_N];
         o2snd_render(run.target - LEAD, s, ARC_PCM_N);
+        o2voice_mix(run.target - LEAD, s, ARC_PCM_N);
         send(arc_screen_pcm_list(&screen, list, arc_dac_samples(&dac, s, ARC_PCM_N)));
         if (time_us_32() - t_note >= 1000000) {
             static char note[48];
-            snprintf(note, sizeof note, "O2 %08lX %lu/s %lu late", (unsigned long)o2_crc(),
-                     (unsigned long)(run.pictures - pics), (unsigned long)arc_late(&late, cvf_frames(), cvf_waiting()));
+            snprintf(note, sizeof note, "O2 %08lX %lu/s %lu late%s", (unsigned long)o2_crc(),
+                     (unsigned long)(run.pictures - pics), (unsigned long)arc_late(&late, cvf_frames(), cvf_waiting()),
+                     o2voice_on() ? " voice" : "");
             cvf_note(note);
             pics = run.pictures;
             t_note += 1000000;
